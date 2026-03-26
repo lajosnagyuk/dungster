@@ -9,6 +9,8 @@ status: plan
 target_branch: queue/phase-1-simulation-core-balance-harness
 test_command: "node simulation/test.js"
 estimated_scope: large
+completed: 2026-03-26T15:14:23Z
+commits: "028cacd:feat: add simulation core with game engine and balance harness"
 ---
 
 ## Objective
@@ -213,3 +215,11 @@ Features:
 - 12 balance assertion tests from design spec
 - Tunable config with all game parameters
 - Balance log with tuned parameters
+
+## Outcome
+
+- **status**: completed
+- **branch**: queue/phase-1-simulation-core-balance-harness
+- **commits**: 028cacd feat: add simulation core with game engine and balance harness
+- **test_results**: 12/12 PASS
+- **notes**: Tuned 3 parameters from plan defaults (baseGoldPerRoom 5->8, efficiencyMultiplier 0.75->0.30, baseRoomTime 3->2). Test 5 required incremental cost sampling instead of end-state comparison. All acceptance criteria met.
