@@ -539,6 +539,125 @@
   .speed-faster { color: #66bb6a; }
   .speed-slower { color: #ef5350; }
 
+  /* Formation editor */
+  .formation-grid {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-top: 8px;
+  }
+  .formation-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .formation-row-label {
+    font-size: 0.75rem;
+    text-transform: uppercase;
+    color: #888;
+    width: 70px;
+    flex-shrink: 0;
+  }
+  .formation-member {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px 10px;
+    background: #0f3460;
+    border-radius: 4px;
+    font-size: 0.8rem;
+    cursor: pointer;
+    border: 1px solid transparent;
+    transition: border-color 0.15s;
+  }
+  .formation-member:hover {
+    border-color: #4fc3f7;
+  }
+  .formation-member.front { border-left: 3px solid #e94560; }
+  .formation-member.back { border-left: 3px solid #29b6f6; }
+  .formation-row-info {
+    font-size: 0.7rem;
+    color: #666;
+    margin-left: auto;
+  }
+  .preset-row {
+    display: flex;
+    gap: 6px;
+    margin-top: 8px;
+    flex-wrap: wrap;
+  }
+  .btn-preset {
+    padding: 3px 8px;
+    font-size: 0.7rem;
+    background: #37474f;
+    border-color: #455a64;
+  }
+  .btn-preset:hover:not(:disabled) { background: #455a64; }
+
+  /* Guild rank */
+  .rank-badge {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 4px;
+    font-size: 0.8rem;
+    font-weight: bold;
+    letter-spacing: 1px;
+  }
+  .rank-0 { background: #37474f; color: #aaa; }
+  .rank-1 { background: #1b5e20; color: #a5d6a7; }
+  .rank-2 { background: #0d47a1; color: #90caf9; }
+  .rank-3 { background: #4a148c; color: #ce93d8; }
+  .rank-4 { background: #bf8f00; color: #fff8e1; }
+  .rank-5 { background: linear-gradient(135deg, #6a0dad, #bf8f00); color: #fff; }
+  .rank-progress {
+    margin-top: 6px;
+    height: 6px;
+    background: #0f3460;
+    border-radius: 3px;
+    overflow: hidden;
+  }
+  .rank-progress-fill {
+    height: 100%;
+    border-radius: 3px;
+    transition: width 0.3s;
+  }
+  .guild-perk-list {
+    margin-top: 8px;
+    font-size: 0.8rem;
+  }
+  .guild-perk {
+    padding: 2px 0;
+    display: flex;
+    justify-content: space-between;
+  }
+  .guild-perk-locked { color: #555; }
+  .guild-perk-unlocked { color: #66bb6a; }
+
+  /* Guild upgrades */
+  .guild-upgrade-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 8px;
+    margin-top: 8px;
+  }
+  .guild-upgrade-item {
+    background: #0f3460;
+    border-radius: 6px;
+    padding: 8px;
+  }
+  .guild-upgrade-name { font-weight: bold; font-size: 0.85rem; }
+  .guild-upgrade-desc { font-size: 0.7rem; color: #aaa; margin-top: 2px; }
+  .guild-upgrade-level { font-size: 0.75rem; color: #00bcd4; margin-top: 2px; }
+  .btn-guild-buy {
+    padding: 3px 8px;
+    font-size: 0.75rem;
+    background: #006064;
+    border-color: #00838f;
+    margin-top: 4px;
+  }
+  .btn-guild-buy:hover:not(:disabled) { background: #00838f; }
+
   /* Collapsible section */
   .collapsible-header {
     cursor: pointer;
@@ -811,6 +930,16 @@ class GameEngine {
       runStartFloor: 1,
       bestMaxFloor: 0,
 
+      formation: { front: [], back: [] },
+      guildRank: 0,
+      guildUpgrades: {
+        xpBoost: 0,
+        lootLuck: 0,
+        roomSpeed: 0,
+        partySizeLimit: 0,
+      },
+      formationPresets: [null, null, null],
+
       permanentUpgrades: {
         startingGold: 0,
         startingSpeed: 0,
@@ -861,11 +990,14 @@ class GameEngine {
     const partySize = this.state.party.length;
     const goldBoost = this.state.blessings.goldBoost ? 1.5 : 1.0;
     const starDustBonus = 1 + this.state.totalStarDust * 0.01;
+    const guildRank = this.state.guildRank || 0;
+    const rankGoldBonus = guildRank >= 1 ? 1.05 : 1.0; // Apprentice perk
     return eco.baseGoldPerRoom
       * Math.pow(eco.goldDepthScale, depth)
       * (1 + partySize * eco.partySizeGoldBonus)
       * goldBoost
-      * starDustBonus;
+      * starDustBonus
+      * rankGoldBonus;
   }
 
   _calculatePlayerStats() {
@@ -896,22 +1028,50 @@ class GameEngine {
     totalDmg *= (1 + this.state.totalStarDust * 0.02);
     totalHP *= (1 + this.state.totalStarDust * 0.02);
 
-    // party members
-    for (const member of this.state.party) {
+    // party members with formation awareness
+    let frontHP = 0;
+    let backHP = 0;
+    const formation = this.state.formation || { front: [], back: [] };
+    for (let i = 0; i < this.state.party.length; i++) {
+      const member = this.state.party[i];
       const classCfg = this.config.party.classes[member.classType];
       if (!classCfg) continue;
-      totalHP += c.basePlayerHP * classCfg.hpMult * 0.5;
-      totalDmg += c.basePlayerDmg * classCfg.dmgMult * 0.5;
-      if (classCfg.critBonus) totalCritChance += classCfg.critBonus;
-      if (classCfg.regenPerSec) regenPerSec += classCfg.regenPerSec;
+      const inFront = formation.front.includes(i);
+      const inBack = formation.back.includes(i);
+
+      if (inFront) {
+        totalDmg += c.basePlayerDmg * classCfg.dmgMult * 0.5 * 1.3;
+        const hp = c.basePlayerHP * classCfg.hpMult * 0.5;
+        totalHP += hp;
+        frontHP += hp;
+      } else if (inBack) {
+        totalDmg += c.basePlayerDmg * classCfg.dmgMult * 0.5;
+        const hp = c.basePlayerHP * classCfg.hpMult * 0.5 * 0.8;
+        totalHP += hp;
+        backHP += hp;
+        // back row class specials
+        if (classCfg.critBonus) totalCritChance += classCfg.critBonus * 1.2;
+        if (classCfg.regenPerSec) regenPerSec += classCfg.regenPerSec * 1.2;
+        if (member.classType === 'mage') totalDmg += c.basePlayerDmg * classCfg.dmgMult * 0.5 * 0.2;
+      } else {
+        // not in any row, default contribution
+        totalHP += c.basePlayerHP * classCfg.hpMult * 0.5;
+        totalDmg += c.basePlayerDmg * classCfg.dmgMult * 0.5;
+      }
+      if (!inBack && classCfg.critBonus) totalCritChance += classCfg.critBonus;
+      if (!inBack && classCfg.regenPerSec) regenPerSec += classCfg.regenPerSec;
     }
+
+    // guild rank perks
+    const guildRank = this.state.guildRank || 0;
+    if (guildRank >= 3) totalCritChance += 0.10; // Expert perk
 
     // potion effects
     if (this.state.potionEffects && this.state.potionEffects.dmgBoostTimer > 0) {
       totalDmg *= 1.5;
     }
 
-    return { totalHP, totalDmg, totalCritChance, regenPerSec };
+    return { totalHP, totalDmg, totalCritChance, regenPerSec, frontHP, backHP };
   }
 
   _getEnemyStats(floor, isBoss) {
@@ -1023,7 +1183,7 @@ class GameEngine {
       // loot
       if (combat.isBoss && this.config.economy.bossLootGuaranteed) {
         // boss loot is handled by gold reward scaling
-      } else if (this.rng.next() < this.config.economy.lootDropChance) {
+      } else if (this.rng.next() < this.config.economy.lootDropChance + (this.state.guildUpgrades ? this.state.guildUpgrades.lootLuck * 0.1 : 0)) {
         const bonusGold = goldReward * 0.5;
         this.state.gold += bonusGold;
         this.state.totalGoldEarned += bonusGold;
@@ -1064,13 +1224,27 @@ class GameEngine {
     return true;
   }
 
+  getMaxPartySize() {
+    return 4 + (this.state.guildUpgrades ? this.state.guildUpgrades.partySizeLimit : 0);
+  }
+
   recruitPartyMember(classType) {
     if (!this.config.party.classes[classType]) return false;
+    if (this.state.party.length >= this.getMaxPartySize()) return false;
     const cost = this.getCost('recruit', classType);
     if (this.state.gold < cost) return false;
     this.state.gold -= cost;
+    const idx = this.state.party.length;
     this.state.party.push({ classType, level: 1 });
     this.state.partyRecruitCount++;
+    // auto-assign to formation
+    if (this.state.formation) {
+      if (classType === 'warrior') {
+        this.state.formation.front.push(idx);
+      } else {
+        this.state.formation.back.push(idx);
+      }
+    }
     return true;
   }
 
@@ -1111,10 +1285,11 @@ class GameEngine {
     const maxFloor = this.state.dungeon.maxFloor;
     const baseSD = Math.pow(Math.floor(maxFloor / 10), this.config.prestige.starDustBase);
     const magnetBonus = 1 + (this.state.permanentUpgrades.starDustMagnet || 0) * 0.1;
+    const grandmasterBonus = (this.state.guildRank || 0) >= 5 ? 1.25 : 1.0;
     const now = this.elapsedSeconds;
     const recentPrestiges = this.state.prestigeTimestamps.filter(t => now - t < 86400);
     const efficiency = Math.pow(this.config.prestige.dailyDiminishing, recentPrestiges.length);
-    const gain = baseSD * efficiency * magnetBonus;
+    const gain = baseSD * efficiency * magnetBonus * grandmasterBonus;
     return { gain, efficiency, recentCount: recentPrestiges.length, baseSD };
   }
 
@@ -1123,11 +1298,12 @@ class GameEngine {
     const maxFloor = this.state.dungeon.maxFloor;
     const starDust = Math.pow(Math.floor(maxFloor / 10), this.config.prestige.starDustBase);
 
-    // apply daily diminishing and magnet bonus
+    // apply daily diminishing, magnet bonus, and grandmaster perk
     const magnetBonus = 1 + (this.state.permanentUpgrades.starDustMagnet || 0) * 0.1;
+    const grandmasterBonus = (this.state.guildRank || 0) >= 5 ? 1.25 : 1.0;
     const now = this.elapsedSeconds;
     const recentPrestiges = this.state.prestigeTimestamps.filter(t => now - t < 86400);
-    const diminished = starDust * Math.pow(this.config.prestige.dailyDiminishing, recentPrestiges.length) * magnetBonus;
+    const diminished = starDust * Math.pow(this.config.prestige.dailyDiminishing, recentPrestiges.length) * magnetBonus * grandmasterBonus;
 
     this.state.starDust += diminished;
     this.state.totalStarDust += diminished;
@@ -1154,6 +1330,10 @@ class GameEngine {
     const keepPermanentUpgrades = JSON.parse(JSON.stringify(this.state.permanentUpgrades));
     const keepBestMaxFloor = this.state.bestMaxFloor;
     const keepRunTimings = this.state.runTimings.slice();
+    const keepGuildRank = this.state.guildRank;
+    const keepGuildUpgrades = JSON.parse(JSON.stringify(this.state.guildUpgrades));
+    const keepFormationPresets = JSON.parse(JSON.stringify(this.state.formationPresets));
+    const keepTotalBossKills = this.state.totalBossKills;
 
     this._initState();
     this.state.starDust = keepStarDust;
@@ -1164,6 +1344,10 @@ class GameEngine {
     this.state.bestMaxFloor = keepBestMaxFloor;
     this.state.runTimings = keepRunTimings;
     this.state.currentRunStart = this.elapsedSeconds;
+    this.state.guildRank = keepGuildRank;
+    this.state.guildUpgrades = keepGuildUpgrades;
+    this.state.formationPresets = keepFormationPresets;
+    this.state.totalBossKills = keepTotalBossKills;
 
     // apply permanent upgrades
     const pu = this.state.permanentUpgrades;
@@ -1194,6 +1378,54 @@ class GameEngine {
     if ((this.state.permanentUpgrades[type] || 0) >= maxLevels[type]) return false;
     this.state.starDust -= cost;
     this.state.permanentUpgrades[type]++;
+    return true;
+  }
+
+  purchaseGuildUpgrade(type) {
+    const costs = { xpBoost: [5, 10, 20, 40], lootLuck: [3, 8, 15, 30], roomSpeed: [5, 12, 25], partySizeLimit: [10, 25, 50] };
+    const levels = costs[type];
+    if (!levels) return false;
+    const currentLevel = this.state.guildUpgrades[type] || 0;
+    if (currentLevel >= levels.length) return false;
+    const cost = levels[currentLevel];
+    if (this.state.gems < cost) return false;
+    this.state.gems -= cost;
+    this.state.guildUpgrades[type]++;
+    return true;
+  }
+
+  getGuildRank() {
+    const ranks = [
+      { name: 'Novice', threshold: 0 },
+      { name: 'Apprentice', threshold: 10 },
+      { name: 'Journeyman', threshold: 25 },
+      { name: 'Expert', threshold: 50 },
+      { name: 'Master', threshold: 100 },
+      { name: 'Grandmaster', threshold: 200 },
+    ];
+    let rank = 0;
+    for (let i = ranks.length - 1; i >= 0; i--) {
+      if (this.state.totalBossKills >= ranks[i].threshold) {
+        rank = i;
+        break;
+      }
+    }
+    this.state.guildRank = rank;
+    return { rank, info: ranks[rank], next: rank < ranks.length - 1 ? ranks[rank + 1] : null, ranks };
+  }
+
+  setFormation(front, back) {
+    this.state.formation = { front: front.slice(), back: back.slice() };
+  }
+
+  saveFormationPreset(slot) {
+    if (slot < 0 || slot > 2) return;
+    this.state.formationPresets[slot] = JSON.parse(JSON.stringify(this.state.formation));
+  }
+
+  loadFormationPreset(slot) {
+    if (slot < 0 || slot > 2 || !this.state.formationPresets[slot]) return false;
+    this.state.formation = JSON.parse(JSON.stringify(this.state.formationPresets[slot]));
     return true;
   }
 
@@ -1298,6 +1530,11 @@ class GameEngine {
       if (this.state.permanentUpgrades && this.state.permanentUpgrades.startingSpeed > 0) {
         roomTime /= (1 + this.state.permanentUpgrades.startingSpeed * 0.1);
       }
+      if (this.state.guildUpgrades && this.state.guildUpgrades.roomSpeed > 0) {
+        roomTime /= (1 + this.state.guildUpgrades.roomSpeed * 0.05);
+      }
+      const guildRank = this.state.guildRank || 0;
+      if (guildRank >= 4) roomTime *= 0.9; // Master perk
       if (this.state.potionEffects && this.state.potionEffects.speedBoostTimer > 0) {
         roomTime /= 1.5;
       }
@@ -1310,6 +1547,13 @@ class GameEngine {
 
     events.milestones = this._checkMilestones();
     events.synergies = this._checkSynergies();
+
+    // update guild rank
+    const prevRank = this.state.guildRank || 0;
+    this.getGuildRank();
+    if (this.state.guildRank > prevRank) {
+      events.rankUp = this.state.guildRank;
+    }
 
     // track best floor
     if (this.state.dungeon.maxFloor > (this.state.bestMaxFloor || 0)) {
@@ -1450,7 +1694,7 @@ const CONFIG = {
 // ============================================================
 
 const SAVE_KEY = 'dungster-save';
-const SAVE_VERSION = 2;
+const SAVE_VERSION = 3;
 
 function saveGame(engine) {
   const save = {
@@ -1476,6 +1720,14 @@ function migrateSave(save) {
     if (!s.potions) s.potions = { hp: 0, damage: 0, speed: 0, brewTimer: 0 };
     if (!s.potionEffects) s.potionEffects = { dmgBoostTimer: 0, speedBoostTimer: 0, wipeShield: false };
     save.version = 2;
+  }
+  if (save.version === 2) {
+    const s = save.state;
+    if (!s.formation) s.formation = { front: [], back: [] };
+    if (s.guildRank === undefined) s.guildRank = 0;
+    if (!s.guildUpgrades) s.guildUpgrades = { xpBoost: 0, lootLuck: 0, roomSpeed: 0, partySizeLimit: 0 };
+    if (!s.formationPresets) s.formationPresets = [null, null, null];
+    save.version = 3;
   }
   return save;
 }
@@ -1613,7 +1865,7 @@ const BUILDING_INFO = {
   temple: { name: 'Temple', desc: 'Convert gold to faith. +10% conversion per level' },
   tavern: { name: 'Tavern', desc: 'Recruit party members here' },
   alchemist: { name: 'Alchemist', desc: 'Increases HP by 3% per level' },
-  guildHall: { name: 'Guild Hall', desc: 'Formations and guild upgrades' },
+  guildHall: { name: 'Guild Hall', desc: 'Manage formations and guild upgrades' },
 };
 
 const CLASS_INFO = {
@@ -1853,17 +2105,18 @@ function BlessingsPanel({ faith, blessings, onActivate }) {
   `;
 }
 
-function PartyPanel({ gold, party, recruitCost, onRecruit }) {
+function PartyPanel({ gold, party, recruitCost, onRecruit, maxPartySize }) {
   const classes = ['warrior', 'rogue', 'cleric', 'mage'];
+  const isFull = party.length >= maxPartySize;
   return html`
     <div class="card">
-      <div class="card-title">Party (${party.length})</div>
+      <div class="card-title">Party (${party.length}/${maxPartySize})</div>
       <div class="recruit-row">
         ${classes.map(cls => html`
           <button
             key=${cls}
             class="btn btn-recruit"
-            disabled=${gold < recruitCost}
+            disabled=${gold < recruitCost || isFull}
             onClick=${() => onRecruit(cls)}
           >
             ${CLASS_INFO[cls].name}
@@ -2179,6 +2432,156 @@ function SpeedIndicator({ state }) {
   return null;
 }
 
+const GUILD_RANKS = [
+  { name: 'Novice', threshold: 0, perk: 'None' },
+  { name: 'Apprentice', threshold: 10, perk: '+5% gold income' },
+  { name: 'Journeyman', threshold: 25, perk: '+1 max potion each' },
+  { name: 'Expert', threshold: 50, perk: '+10% crit chance' },
+  { name: 'Master', threshold: 100, perk: '-10% room time' },
+  { name: 'Grandmaster', threshold: 200, perk: '+25% Star Dust gain' },
+];
+
+const GUILD_UPGRADE_INFO = {
+  xpBoost: { name: 'XP Boost', desc: '+5% room speed/level', costs: [5, 10, 20, 40] },
+  lootLuck: { name: 'Loot Luck', desc: '+10% loot chance/level', costs: [3, 8, 15, 30] },
+  roomSpeed: { name: 'Room Speed', desc: '+5% dungeon speed/level', costs: [5, 12, 25] },
+  partySizeLimit: { name: 'Party Size', desc: '+1 max party/level', costs: [10, 25, 50] },
+};
+
+function FormationEditor({ party, formation, onToggle, onSavePreset, onLoadPreset, presets }) {
+  if (party.length === 0) return null;
+  const frontMembers = [];
+  const backMembers = [];
+  const unassigned = [];
+
+  for (let i = 0; i < party.length; i++) {
+    if (formation.front.includes(i)) frontMembers.push(i);
+    else if (formation.back.includes(i)) backMembers.push(i);
+    else unassigned.push(i);
+  }
+
+  const renderMember = (idx, row) => {
+    const m = party[idx];
+    const info = CLASS_INFO[m.classType];
+    return html`
+      <div
+        key=${idx}
+        class="formation-member ${row}"
+        onClick=${() => onToggle(idx)}
+        title="Click to move to ${row === 'front' ? 'back' : 'front'} row"
+      >
+        <span class="class-dot ${info.dot}"></span>
+        ${info.name}
+      </div>
+    `;
+  };
+
+  return html`
+    <div class="card">
+      <div class="card-title">Formation</div>
+      <div class="formation-grid">
+        <div class="formation-row">
+          <span class="formation-row-label">Front</span>
+          ${frontMembers.map(i => renderMember(i, 'front'))}
+          ${frontMembers.length === 0 && html`<span style=${{ color: '#555', fontSize: '0.8rem' }}>Empty</span>`}
+          <span class="formation-row-info">+30% DMG, takes 60% hits</span>
+        </div>
+        <div class="formation-row">
+          <span class="formation-row-label">Back</span>
+          ${backMembers.map(i => renderMember(i, 'back'))}
+          ${backMembers.length === 0 && html`<span style=${{ color: '#555', fontSize: '0.8rem' }}>Empty</span>`}
+          <span class="formation-row-info">+20% specials, takes 40% hits</span>
+        </div>
+        ${unassigned.length > 0 && html`
+          <div class="formation-row">
+            <span class="formation-row-label">Unset</span>
+            ${unassigned.map(i => renderMember(i, 'none'))}
+          </div>
+        `}
+      </div>
+      <div class="preset-row">
+        ${[0, 1, 2].map(slot => html`
+          <button key=${'s' + slot} class="btn btn-preset" onClick=${() => onSavePreset(slot)}>Save ${slot + 1}</button>
+          <button key=${'l' + slot} class="btn btn-preset" disabled=${!presets[slot]} onClick=${() => onLoadPreset(slot)}>Load ${slot + 1}</button>
+        `)}
+      </div>
+    </div>
+  `;
+}
+
+function GuildRankPanel({ totalBossKills, guildRank }) {
+  const current = GUILD_RANKS[guildRank] || GUILD_RANKS[0];
+  const next = guildRank < GUILD_RANKS.length - 1 ? GUILD_RANKS[guildRank + 1] : null;
+  const progressPct = next ? Math.min(100, (totalBossKills / next.threshold) * 100) : 100;
+
+  return html`
+    <div class="card">
+      <div class="card-title">Guild Rank</div>
+      <div style=${{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+        <span class="rank-badge rank-${guildRank}">${current.name}</span>
+        ${next && html`
+          <span style=${{ fontSize: '0.8rem', color: '#888' }}>${totalBossKills}/${next.threshold} boss kills</span>
+        `}
+        ${!next && html`
+          <span style=${{ fontSize: '0.8rem', color: '#ffd700' }}>MAX RANK</span>
+        `}
+      </div>
+      ${next && html`
+        <div class="rank-progress">
+          <div class="rank-progress-fill" style=${{ width: progressPct + '%', background: '#9b59b6' }}></div>
+        </div>
+      `}
+      <div class="guild-perk-list">
+        ${GUILD_RANKS.slice(1).map((r, i) => {
+          const unlocked = guildRank >= i + 1;
+          return html`
+            <div key=${i} class="guild-perk ${unlocked ? 'guild-perk-unlocked' : 'guild-perk-locked'}">
+              <span>${unlocked ? r.name : '???'}</span>
+              <span>${unlocked ? r.perk : r.threshold + ' kills'}</span>
+            </div>
+          `;
+        })}
+      </div>
+    </div>
+  `;
+}
+
+function GuildUpgradesPanel({ gems, guildUpgrades, onPurchase }) {
+  const types = Object.keys(GUILD_UPGRADE_INFO);
+  return html`
+    <div class="card">
+      <div class="card-title">Guild Upgrades</div>
+      <div class="guild-upgrade-grid">
+        ${types.map(type => {
+          const info = GUILD_UPGRADE_INFO[type];
+          const level = guildUpgrades[type] || 0;
+          const maxed = level >= info.costs.length;
+          const cost = maxed ? 0 : info.costs[level];
+          return html`
+            <div key=${type} class="guild-upgrade-item">
+              <div class="guild-upgrade-name">${info.name}</div>
+              <div class="guild-upgrade-desc">${info.desc}</div>
+              ${maxed
+                ? html`<div class="guild-upgrade-level" style=${{ color: '#66bb6a' }}>MAX (Lv${level})</div>`
+                : html`
+                    <div class="guild-upgrade-level">Level ${level}/${info.costs.length}</div>
+                    <button
+                      class="btn btn-guild-buy"
+                      disabled=${gems < cost}
+                      onClick=${() => onPurchase(type)}
+                    >
+                      Buy (${cost} gems)
+                    </button>
+                  `
+              }
+            </div>
+          `;
+        })}
+      </div>
+    </div>
+  `;
+}
+
 function EquipmentDetailPanel({ slot, info, level, cost, gold, onUpgrade, state }) {
   const [showDetail, setShowDetail] = useState(false);
   const canAfford = gold >= cost;
@@ -2332,6 +2735,36 @@ function App() {
     }
   }, []);
 
+  const handleToggleFormation = useCallback((idx) => {
+    const f = engine.state.formation;
+    if (f.front.includes(idx)) {
+      f.front = f.front.filter(i => i !== idx);
+      f.back.push(idx);
+    } else if (f.back.includes(idx)) {
+      f.back = f.back.filter(i => i !== idx);
+      f.front.push(idx);
+    } else {
+      f.front.push(idx);
+    }
+  }, []);
+
+  const handleSavePreset = useCallback((slot) => {
+    engine.saveFormationPreset(slot);
+    addToast('achievement', 'Formation preset ' + (slot + 1) + ' saved!');
+  }, []);
+
+  const handleLoadPreset = useCallback((slot) => {
+    if (engine.loadFormationPreset(slot)) {
+      addToast('achievement', 'Formation preset ' + (slot + 1) + ' loaded!');
+    }
+  }, []);
+
+  const handleGuildUpgrade = useCallback((type) => {
+    if (engine.purchaseGuildUpgrade(type)) {
+      addToast('achievement', 'Guild upgrade: ' + GUILD_UPGRADE_INFO[type].name + '!');
+    }
+  }, []);
+
   useEffect(() => {
     function gameLoop(currentTime) {
       const dt = (currentTime - lastFrameRef.current) / 1000;
@@ -2361,6 +2794,10 @@ function App() {
         }
         if (events.potionBrewed) {
           addToast('potion', POTION_INFO[events.potionBrewed].name + ' brewed!');
+        }
+        if (events.rankUp) {
+          const rankInfo = GUILD_RANKS[events.rankUp];
+          if (rankInfo) addToast('achievement', 'Guild rank up: ' + rankInfo.name + '!');
         }
       }
 
@@ -2397,9 +2834,9 @@ function App() {
   const lastSaveAgo = lastSaveTime ? Math.floor((Date.now() - lastSaveTime) / 1000) : null;
   const playerStats = engine._calculatePlayerStats();
 
-  // show all buildings except guildHall (Phase 6), only if unlocked
+  // show all unlocked buildings
   const visibleBuildings = Object.keys(s.buildings).filter(
-    name => name !== 'guildHall' && s.buildings[name] && s.buildings[name].unlocked
+    name => s.buildings[name] && s.buildings[name].unlocked
   );
 
   // track newly unlocked buildings for animation
@@ -2426,6 +2863,7 @@ function App() {
   const recruitCost = engine.getCost('recruit');
 
   const alchemistUnlocked = s.buildings.alchemist && s.buildings.alchemist.unlocked;
+  const guildHallUnlocked = s.buildings.guildHall && s.buildings.guildHall.unlocked;
   const showStarDust = s.totalStarDust > 0 || s.prestigeCount > 0;
   const canPrestige = s.dungeon.maxFloor >= CONFIG.prestige.unlockFloor;
 
@@ -2521,6 +2959,7 @@ function App() {
           party=${s.party}
           recruitCost=${recruitCost}
           onRecruit=${handleRecruit}
+          maxPartySize=${engine.getMaxPartySize()}
         />
       `}
 
@@ -2530,6 +2969,26 @@ function App() {
           potionEffects=${s.potionEffects}
           alchemistLevel=${s.buildings.alchemist.level}
           onUsePotion=${handleUsePotion}
+        />
+      `}
+
+      ${guildHallUnlocked && html`
+        <${FormationEditor}
+          party=${s.party}
+          formation=${s.formation}
+          onToggle=${handleToggleFormation}
+          onSavePreset=${handleSavePreset}
+          onLoadPreset=${handleLoadPreset}
+          presets=${s.formationPresets}
+        />
+        <${GuildRankPanel}
+          totalBossKills=${s.totalBossKills}
+          guildRank=${s.guildRank}
+        />
+        <${GuildUpgradesPanel}
+          gems=${s.gems}
+          guildUpgrades=${s.guildUpgrades}
+          onPurchase=${handleGuildUpgrade}
         />
       `}
 
