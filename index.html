@@ -808,6 +808,81 @@
     animation: unlock-flash 2s ease-out forwards;
   }
 
+  /* Visual polish */
+  .btn:active:not(:disabled) { transform: scale(0.98); }
+  .card { transition: box-shadow 0.2s; }
+  .card:hover { box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2); }
+  .resource-value { transition: transform 0.2s; }
+  .number-bump { transform: scale(1.15); }
+  @keyframes purchase-flash {
+    0% { box-shadow: 0 0 8px #66bb6a; }
+    100% { box-shadow: none; }
+  }
+  .purchase-flash { animation: purchase-flash 0.3s ease-out; }
+  .modal-overlay { animation: fade-in 0.2s ease-out; }
+  @keyframes fade-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+
+  /* Settings */
+  .settings-grid {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .setting-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 4px 0;
+  }
+  .setting-label { font-size: 0.85rem; color: #aaa; }
+  .setting-control { display: flex; gap: 6px; align-items: center; }
+  .btn-speed {
+    padding: 4px 10px;
+    font-size: 0.8rem;
+    background: #37474f;
+    border-color: #455a64;
+  }
+  .btn-speed.active {
+    background: #0f3460;
+    border-color: #4fc3f7;
+    color: #4fc3f7;
+  }
+  .toggle {
+    width: 40px; height: 22px;
+    background: #37474f;
+    border-radius: 11px;
+    cursor: pointer;
+    position: relative;
+    transition: background 0.2s;
+  }
+  .toggle.on { background: #1b5e20; }
+  .toggle-knob {
+    width: 18px; height: 18px;
+    border-radius: 50%;
+    background: #e0e0e0;
+    position: absolute;
+    top: 2px; left: 2px;
+    transition: left 0.2s;
+  }
+  .toggle.on .toggle-knob { left: 20px; }
+  input[type="range"] { accent-color: #4fc3f7; width: 100px; }
+  .export-textarea {
+    width: 100%;
+    height: 60px;
+    background: #0f3460;
+    color: #e0e0e0;
+    border: 1px solid #1a4a8a;
+    border-radius: 4px;
+    padding: 6px;
+    font-family: 'Courier New', monospace;
+    font-size: 0.75rem;
+    resize: vertical;
+    margin-top: 6px;
+  }
+
   /* Responsive */
   @media (max-width: 500px) {
     .header { flex-direction: column; gap: 8px; }
@@ -1690,6 +1765,126 @@ const CONFIG = {
 };
 
 // ============================================================
+// SOUND ENGINE
+// ============================================================
+
+class SoundEngine {
+  constructor() {
+    this.ctx = null;
+    this.enabled = true;
+    this.volume = 0.3;
+    this._lastPlayed = {};
+  }
+
+  _ensureContext() {
+    if (!this.ctx) this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+    if (this.ctx.state === 'suspended') this.ctx.resume();
+  }
+
+  play(name) {
+    if (!this.enabled) return;
+    const now = Date.now();
+    if (this._lastPlayed[name] && now - this._lastPlayed[name] < 100) return;
+    this._lastPlayed[name] = now;
+    this._ensureContext();
+    const fn = this['_' + name];
+    if (fn) fn.call(this);
+  }
+
+  _tone(freq, type, duration, delay) {
+    const t = this.ctx.currentTime + (delay || 0);
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = type || 'sine';
+    osc.frequency.setValueAtTime(freq, t);
+    gain.gain.setValueAtTime(this.volume, t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + duration);
+    osc.connect(gain);
+    gain.connect(this.ctx.destination);
+    osc.start(t);
+    osc.stop(t + duration);
+  }
+
+  _click() { this._tone(800, 'square', 0.05); }
+  _upgrade() {
+    this._tone(400, 'sine', 0.1, 0);
+    this._tone(600, 'sine', 0.1, 0.08);
+    this._tone(800, 'sine', 0.15, 0.16);
+  }
+  _bossKill() {
+    this._tone(100, 'sine', 0.3);
+    this._tone(200, 'sawtooth', 0.3);
+  }
+  _prestige() {
+    this._tone(523, 'sine', 0.2, 0);
+    this._tone(659, 'sine', 0.2, 0.15);
+    this._tone(784, 'sine', 0.2, 0.30);
+    this._tone(1047, 'sine', 0.4, 0.45);
+  }
+  _loot() {
+    this._tone(1000, 'triangle', 0.06, 0);
+    this._tone(1200, 'triangle', 0.06, 0.05);
+  }
+  _milestone() {
+    const t = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(600, t);
+    osc.frequency.linearRampToValueAtTime(900, t + 0.2);
+    gain.gain.setValueAtTime(this.volume, t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.3);
+    osc.connect(gain);
+    gain.connect(this.ctx.destination);
+    osc.start(t);
+    osc.stop(t + 0.3);
+  }
+  _wipe() { this._tone(80, 'sine', 0.4); }
+}
+
+const soundEngine = new SoundEngine();
+
+// ============================================================
+// SETTINGS
+// ============================================================
+
+const SETTINGS_KEY = 'dungster-settings';
+
+function loadSettings() {
+  try {
+    const raw = localStorage.getItem(SETTINGS_KEY);
+    if (raw) {
+      const s = JSON.parse(raw);
+      return { soundEnabled: s.soundEnabled !== false, volume: s.volume || 30, gameSpeed: s.gameSpeed || 1 };
+    }
+  } catch (e) {}
+  return { soundEnabled: true, volume: 30, gameSpeed: 1 };
+}
+
+function saveSettings(settings) {
+  localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+}
+
+const gameSettings = loadSettings();
+soundEngine.enabled = gameSettings.soundEnabled;
+soundEngine.volume = gameSettings.volume / 100;
+
+// ============================================================
+// UTILITIES
+// ============================================================
+
+function formatDuration(seconds) {
+  if (seconds < 60) return Math.floor(seconds) + ' seconds';
+  if (seconds < 3600) return Math.floor(seconds / 60) + ' minutes';
+  const hours = Math.floor(seconds / 3600);
+  const mins = Math.floor((seconds % 3600) / 60);
+  if (seconds < 86400) return hours + ' hours ' + mins + ' minutes';
+  const days = Math.floor(seconds / 86400);
+  const hrs = Math.floor((seconds % 86400) / 3600);
+  return days + ' days ' + hrs + ' hours';
+}
+
+// ============================================================
 // SAVE/LOAD
 // ============================================================
 
@@ -1754,7 +1949,29 @@ function loadGame(engine) {
 // ============================================================
 
 const engine = new GameEngine(CONFIG);
-loadGame(engine);
+const loadTimestamp = loadGame(engine);
+
+// offline progress detection
+let offlineRewards = null;
+if (loadTimestamp) {
+  const awaySeconds = (Date.now() - loadTimestamp) / 1000;
+  if (awaySeconds > 60) {
+    const cappedSeconds = Math.min(awaySeconds, CONFIG.offline.maxHours * 3600);
+    const effectiveSeconds = cappedSeconds * CONFIG.offline.efficiencyMultiplier;
+    const beforeState = engine.getState();
+    engine.tick(effectiveSeconds);
+    const afterState = engine.getState();
+    offlineRewards = {
+      awaySeconds: cappedSeconds,
+      goldEarned: afterState.totalGoldEarned - beforeState.totalGoldEarned,
+      floorsGained: afterState.dungeon.maxFloor - beforeState.dungeon.maxFloor,
+      gemsEarned: afterState.gems - beforeState.gems,
+      bossKills: afterState.totalBossKills - beforeState.totalBossKills,
+      fromFloor: beforeState.dungeon.maxFloor,
+      toFloor: afterState.dungeon.maxFloor,
+    };
+  }
+}
 
 // combat log ring buffer
 const combatLog = [];
@@ -2025,15 +2242,116 @@ function CombatLog({ log }) {
   `;
 }
 
-function ControlBar({ onSave, onReset, lastSaveAgo }) {
+function ControlBar({ onSave, onReset, lastSaveAgo, onOpenSettings }) {
   return html`
     <div class="card">
       <div class="control-bar">
         <button class="btn" onClick=${onSave}>Save Game</button>
+        <button class="btn" onClick=${onOpenSettings}>Settings</button>
         <button class="btn btn-danger" onClick=${onReset}>Reset Game</button>
         <span class="save-status">
           ${lastSaveAgo !== null ? 'Saved ' + lastSaveAgo + 's ago' : 'Not saved yet'}
         </span>
+      </div>
+    </div>
+  `;
+}
+
+function WelcomeBackDialog({ rewards, onCollect }) {
+  return html`
+    <div class="modal-overlay">
+      <div class="modal-content">
+        <div class="modal-title">Welcome Back!</div>
+        <div style=${{ textAlign: 'center', marginBottom: '12px', color: '#aaa' }}>
+          You were away for ${formatDuration(rewards.awaySeconds)}
+        </div>
+        <div class="modal-section">
+          <div class="modal-section-title">Offline Rewards (30% speed)</div>
+          <ul>
+            <li>Gold earned: +${formatNumber(rewards.goldEarned)}</li>
+            ${rewards.floorsGained > 0 && html`<li>Floors: ${rewards.fromFloor} -> ${rewards.toFloor} (+${rewards.floorsGained})</li>`}
+            ${rewards.gemsEarned > 0 && html`<li>Gems: +${rewards.gemsEarned}</li>`}
+            ${rewards.bossKills > 0 && html`<li>Boss kills: +${rewards.bossKills}</li>`}
+          </ul>
+        </div>
+        <div class="modal-actions">
+          <button class="btn btn-modal-confirm" onClick=${onCollect}>Collect</button>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function SettingsPanel({ settings, onClose, onToggleSound, onChangeVolume, onChangeSpeed, onExport, onImport }) {
+  const [importText, setImportText] = useState('');
+  const [exportText, setExportText] = useState('');
+
+  const handleExport = () => {
+    const text = onExport();
+    setExportText(text);
+    if (navigator.clipboard) {
+      navigator.clipboard.writeText(text).then(() => addToast('achievement', 'Save exported to clipboard'));
+    }
+  };
+
+  const handleImport = () => {
+    if (!importText.trim()) return;
+    if (!confirm('Import will overwrite your current save. Continue?')) return;
+    const success = onImport(importText.trim());
+    if (success) {
+      setImportText('');
+      addToast('achievement', 'Save imported successfully');
+    } else {
+      addToast('boss', 'Invalid save data');
+    }
+  };
+
+  return html`
+    <div class="modal-overlay" onClick=${onClose}>
+      <div class="modal-content" onClick=${e => e.stopPropagation()}>
+        <div class="modal-title">Settings</div>
+        <div class="settings-grid">
+          <div class="setting-row">
+            <span class="setting-label">Sound</span>
+            <div class="toggle ${settings.soundEnabled ? 'on' : ''}" onClick=${onToggleSound}>
+              <div class="toggle-knob"></div>
+            </div>
+          </div>
+          <div class="setting-row">
+            <span class="setting-label">Volume</span>
+            <input type="range" min="0" max="100" value=${settings.volume}
+              onInput=${e => onChangeVolume(parseInt(e.target.value))} />
+          </div>
+          <div class="setting-row">
+            <span class="setting-label">Game Speed</span>
+            <div class="setting-control">
+              ${[1, 2, 3].map(s => html`
+                <button key=${s}
+                  class="btn btn-speed ${settings.gameSpeed === s ? 'active' : ''}"
+                  onClick=${() => onChangeSpeed(s)}
+                >${s}x</button>
+              `)}
+            </div>
+          </div>
+          <div style=${{ borderTop: '1px solid #0f3460', paddingTop: '12px' }}>
+            <div class="setting-label" style=${{ marginBottom: '6px' }}>Export Save</div>
+            <button class="btn" onClick=${handleExport}>Export to Clipboard</button>
+            ${exportText && html`<textarea class="export-textarea" readonly value=${exportText}></textarea>`}
+          </div>
+          <div>
+            <div class="setting-label" style=${{ marginBottom: '6px' }}>Import Save</div>
+            <textarea class="export-textarea" placeholder="Paste save data here..."
+              value=${importText} onInput=${e => setImportText(e.target.value)}></textarea>
+            <button class="btn" style=${{ marginTop: '6px' }} onClick=${handleImport}
+              disabled=${!importText.trim()}>Import</button>
+          </div>
+          <div style=${{ textAlign: 'center', color: '#555', fontSize: '0.75rem', marginTop: '8px' }}>
+            Dungster v1.0
+          </div>
+        </div>
+        <div class="modal-actions">
+          <button class="btn btn-modal-cancel" onClick=${onClose}>Close</button>
+        </div>
       </div>
     </div>
   `;
@@ -2661,6 +2979,9 @@ function EquipmentDetailPanel({ slot, info, level, cost, gold, onUpgrade, state 
 function App() {
   const [tick, setTick] = useState(0);
   const [lastSaveTime, setLastSaveTime] = useState(null);
+  const [showWelcomeBack, setShowWelcomeBack] = useState(offlineRewards !== null);
+  const [showSettings, setShowSettings] = useState(false);
+  const [settings, setSettings] = useState(gameSettings);
   const frameRef = useRef(null);
   const lastFrameRef = useRef(performance.now());
   const accumulatorRef = useRef(0);
@@ -2687,11 +3008,11 @@ function App() {
   }, []);
 
   const handleBuildingUpgrade = useCallback((name) => {
-    engine.upgradeBuilding(name);
+    if (engine.upgradeBuilding(name)) soundEngine.play('upgrade');
   }, []);
 
   const handleEquipmentUpgrade = useCallback((slot) => {
-    engine.upgradeEquipment(slot);
+    if (engine.upgradeEquipment(slot)) soundEngine.play('upgrade');
   }, []);
 
   const handleConvertFaith = useCallback((amount) => {
@@ -2717,6 +3038,7 @@ function App() {
   const handlePrestige = useCallback(() => {
     const result = engine.triggerPrestige();
     if (result) {
+      soundEngine.play('prestige');
       addToast('achievement', 'Ascended! +' + formatNumber(result.starDustGained) + ' Star Dust');
       combatLog.length = 0;
       lastFloor = 1;
@@ -2761,7 +3083,70 @@ function App() {
 
   const handleGuildUpgrade = useCallback((type) => {
     if (engine.purchaseGuildUpgrade(type)) {
+      soundEngine.play('upgrade');
       addToast('achievement', 'Guild upgrade: ' + GUILD_UPGRADE_INFO[type].name + '!');
+    }
+  }, []);
+
+  const handleCollectOffline = useCallback(() => {
+    setShowWelcomeBack(false);
+    offlineRewards = null;
+    saveGame(engine);
+    setLastSaveTime(Date.now());
+  }, []);
+
+  const handleToggleSound = useCallback(() => {
+    setSettings(prev => {
+      const next = { ...prev, soundEnabled: !prev.soundEnabled };
+      soundEngine.enabled = next.soundEnabled;
+      saveSettings(next);
+      return next;
+    });
+  }, []);
+
+  const handleChangeVolume = useCallback((vol) => {
+    setSettings(prev => {
+      const next = { ...prev, volume: vol };
+      soundEngine.volume = vol / 100;
+      saveSettings(next);
+      return next;
+    });
+  }, []);
+
+  const handleChangeSpeed = useCallback((speed) => {
+    setSettings(prev => {
+      const next = { ...prev, gameSpeed: speed };
+      saveSettings(next);
+      return next;
+    });
+  }, []);
+
+  const handleExport = useCallback(() => {
+    const save = {
+      version: SAVE_VERSION,
+      state: engine.getState(),
+      elapsed: engine.elapsedSeconds,
+      rngSeed: engine.rng.seed,
+      timestamp: Date.now(),
+    };
+    return btoa(JSON.stringify(save));
+  }, []);
+
+  const handleImport = useCallback((text) => {
+    try {
+      let save = JSON.parse(atob(text));
+      if (!save || !save.version || !save.state) return false;
+      if (save.version < SAVE_VERSION) save = migrateSave(save);
+      if (save.version !== SAVE_VERSION) return false;
+      engine.loadState(save.state);
+      engine.elapsedSeconds = save.elapsed;
+      engine.rng.seed = save.rngSeed;
+      saveGame(engine);
+      setLastSaveTime(Date.now());
+      combatLog.length = 0;
+      return true;
+    } catch (e) {
+      return false;
     }
   }, []);
 
@@ -2772,10 +3157,11 @@ function App() {
 
       // cap delta to avoid spiral on tab switch
       const clampedDt = Math.min(dt, 2);
-      accumulatorRef.current += clampedDt;
+      accumulatorRef.current += clampedDt * (settings.gameSpeed || 1);
 
       const prevBossKills = engine.state.totalBossKills;
       const prevMaxFloor = engine.state.dungeon.maxFloor;
+      const prevDeaths = engine.state.totalDeaths;
 
       while (accumulatorRef.current >= 1) {
         const events = engine.tick(1);
@@ -2787,10 +3173,12 @@ function App() {
           const buildingName = m.replace('Unlock', '');
           const bInfo = BUILDING_INFO[buildingName];
           addToast('milestone', (bInfo ? bInfo.name : buildingName) + ' unlocked!');
+          soundEngine.play('milestone');
         }
         for (const syn of events.synergies) {
           const sInfo = SYNERGY_INFO[syn];
           addToast('synergy', (sInfo ? sInfo.name : syn) + ' discovered!');
+          soundEngine.play('milestone');
         }
         if (events.potionBrewed) {
           addToast('potion', POTION_INFO[events.potionBrewed].name + ' brewed!');
@@ -2804,12 +3192,17 @@ function App() {
       // toasts for combat events
       if (engine.state.totalBossKills > prevBossKills) {
         addToast('boss', 'Boss defeated! +' + CONFIG.economy.gemPerBoss + ' Gem');
+        soundEngine.play('bossKill');
       }
       if (engine.state.dungeon.maxFloor > prevMaxFloor) {
         addToast('achievement', 'New record: Floor ' + engine.state.dungeon.maxFloor + '!');
       }
       if (engine.lastRunResult && engine.lastRunResult.lootDropped) {
         addToast('loot', 'Loot! +' + formatNumber(engine.lastRunResult.lootGold) + ' bonus gold');
+        soundEngine.play('loot');
+      }
+      if (engine.state.totalDeaths > prevDeaths) {
+        soundEngine.play('wipe');
       }
 
       updateCombatLog();
@@ -2869,6 +3262,23 @@ function App() {
 
   return html`
     <${ToastContainer} />
+    ${showWelcomeBack && offlineRewards && html`
+      <${WelcomeBackDialog}
+        rewards=${offlineRewards}
+        onCollect=${handleCollectOffline}
+      />
+    `}
+    ${showSettings && html`
+      <${SettingsPanel}
+        settings=${settings}
+        onClose=${() => setShowSettings(false)}
+        onToggleSound=${handleToggleSound}
+        onChangeVolume=${handleChangeVolume}
+        onChangeSpeed=${handleChangeSpeed}
+        onExport=${handleExport}
+        onImport=${handleImport}
+      />
+    `}
     ${showPrestigeDialog && html`
       <${PrestigeDialog}
         state=${s}
@@ -3007,6 +3417,7 @@ function App() {
         onSave=${doSave}
         onReset=${doReset}
         lastSaveAgo=${lastSaveAgo}
+        onOpenSettings=${() => setShowSettings(true)}
       />
     </div>
   `;
