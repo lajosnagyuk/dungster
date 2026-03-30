@@ -1194,6 +1194,12 @@ const DEVOTION_INFO = {
   sacredWealth: { name: 'Sacred Wealth', desc: '+20% gem chance from bosses', drain: 0.8 },
 };
 
+const MEDITATION_INFO = {
+  innerPeace: { name: 'Inner Peace', desc: '+50% regen, +3% dodge, +5% speed', drain: 5.0, templeReq: 15 },
+  divineWrath: { name: 'Divine Wrath', desc: '+25% dmg, +15% crit, +10% boss loot', drain: 8.0, templeReq: 18 },
+  sacredVigil: { name: 'Sacred Vigil', desc: '+20% XP, +15% MF, +10% gold', drain: 4.0, templeReq: 15 },
+};
+
 const RELIC_INFO = {
   holySymbol: { name: 'Holy Symbol', desc: '+20% faith conversion per level', maxLevel: 3, costs: [8, 20, 50] },
   prayerBeads: { name: 'Prayer Beads', desc: '-15% devotion drain per level', maxLevel: 3, costs: [10, 25, 60] },
@@ -2299,6 +2305,12 @@ class GameEngine {
         sacredWealth: false,
       },
 
+      meditations: {
+        innerPeace: false,
+        divineWrath: false,
+        sacredVigil: false,
+      },
+
       relics: {
         holySymbol: 0,
         prayerBeads: 0,
@@ -2416,6 +2428,7 @@ class GameEngine {
       * moraleBonus
       * scoutBonus
       * (1 + this._getCollectionBonuses().gold / 100)
+      * (this.state.meditations && this.state.meditations.sacredVigil ? 1.1 : 1.0)
       * comboGold;
   }
 
@@ -2575,7 +2588,20 @@ class GameEngine {
       totalDmg *= (1 + 0.5 * this._getPotionMultiplier(stacks));
     }
 
-    return { totalHP, totalDmg, totalCritChance, regenPerSec, frontHP, backHP };
+    // piety aura
+    const piety = this._getPietyBonuses();
+    regenPerSec += piety.regen;
+
+    // meditation effects
+    if (this.state.meditations) {
+      if (this.state.meditations.innerPeace) regenPerSec *= 1.5;
+      if (this.state.meditations.divineWrath) {
+        totalDmg *= 1.25;
+        totalCritChance += 0.15;
+      }
+    }
+
+    return { totalHP, totalDmg, totalCritChance, regenPerSec, frontHP, backHP, piety };
   }
 
   _getEnemyStats(floor, isBoss) {
@@ -2639,6 +2665,22 @@ class GameEngine {
     result.isBoss = combat.isBoss;
 
     if (!combat.won) {
+      // Piety wipe dodge
+      let dodgeChance = this._getPietyBonuses().wipeDodge;
+      if (this.state.meditations && this.state.meditations.innerPeace) dodgeChance += 3;
+      if (dodgeChance > 0 && this.rng.next() * 100 < dodgeChance) {
+        result.won = true;
+        result.dodged = true;
+        this.state.dungeon.currentRoom++;
+        if (this.state.dungeon.currentRoom >= this._getRoomsForFloor(floor)) {
+          this.state.dungeon.currentFloor++;
+          this.state.dungeon.currentRoom = 0;
+          if (this.state.dungeon.currentFloor > this.state.dungeon.maxFloor) {
+            this.state.dungeon.maxFloor = this.state.dungeon.currentFloor;
+          }
+        }
+        return result;
+      }
       // HP potion wipe shield
       if (this.state.potionEffects && this.state.potionEffects.wipeShieldCount > 0) {
         this.state.potionEffects.wipeShieldCount--;
@@ -2897,6 +2939,25 @@ class GameEngine {
     return true;
   }
 
+  toggleMeditation(type) {
+    if (!this.state.meditations) return false;
+    const templeLevel = this.state.buildings.temple ? this.state.buildings.temple.level : 0;
+    const reqLevel = type === 'divineWrath' ? 18 : 15;
+    if (templeLevel < reqLevel && !this.state.meditations[type]) return false;
+    this.state.meditations[type] = !this.state.meditations[type];
+    return true;
+  }
+
+  _getPietyBonuses() {
+    const faith = this.state.faith;
+    return {
+      regen: Math.log2(1 + faith / 30) * 0.5,
+      roomSpeed: Math.log2(1 + faith / 30) * 1.5,
+      wipeDodge: Math.log2(1 + faith / 50) * 0.5,
+      xpBoost: Math.log2(1 + faith / 40) * 1.0,
+    };
+  }
+
   purchaseRelic(type) {
     if (!this.state.relics) return false;
     const info = RELIC_INFO[type] || null;
@@ -3105,6 +3166,8 @@ class GameEngine {
     let xpRate = 1 + tavernLevel * 0.05;
     if (this.state.synergiesDiscovered && this.state.synergiesDiscovered.partyMorale) xpRate *= 1.25;
     xpRate *= (1 + (this.state.guildUpgrades.xpBoost || 0) * 0.05);
+    if (this.state.meditations && this.state.meditations.sacredVigil) xpRate *= 1.2;
+    xpRate *= (1 + this._getPietyBonuses().xpBoost / 100);
     const levelUps = [];
     for (const member of this.state.party) {
       if (!member.xp && member.xp !== 0) member.xp = 0;
@@ -3305,6 +3368,7 @@ class GameEngine {
       if (m.classType === 'rogue' && m.specialization === 'b') raw += 15;
     }
     if (this.state.synergiesDiscovered && this.state.synergiesDiscovered.prosperousVillage) raw += 10;
+    if (this.state.meditations && this.state.meditations.sacredVigil) raw += 15;
     const softCap = 100;
     const effective = raw / (1 + raw / softCap);
     return { raw, effective };
@@ -3547,6 +3611,21 @@ class GameEngine {
         events.devotionDeactivated = key;
       }
     }
+    // Meditation drain (same reductions apply)
+    if (this.state.meditations) {
+      for (const [key, active] of Object.entries(this.state.meditations)) {
+        if (!active) continue;
+        const info = MEDITATION_INFO[key];
+        if (!info) continue;
+        const drain = info.drain * deltaSeconds * drainMult;
+        this.state.faith -= drain;
+        if (this.state.faith <= 0) {
+          this.state.faith = 0;
+          this.state.meditations[key] = false;
+          events.meditationDeactivated = key;
+        }
+      }
+    }
   }
 
   tick(deltaSeconds) {
@@ -3613,6 +3692,11 @@ class GameEngine {
         if (this.state.devotions && this.state.devotions.divineHaste) {
           roomTime *= 0.92;
         }
+        // Meditation: Inner Peace -5% room time
+        if (this.state.meditations && this.state.meditations.innerPeace) roomTime *= 0.95;
+        // Piety room speed bonus
+        const pietyRoomBonus = this._getPietyBonuses().roomSpeed;
+        if (pietyRoomBonus > 0) roomTime *= (1 - pietyRoomBonus / 100);
         // Collection roomSpeed bonus
         const collB = this._getCollectionBonuses();
         if (collB.roomSpeed) roomTime /= (1 + collB.roomSpeed / 100);
@@ -3901,7 +3985,7 @@ function formatDuration(seconds) {
 // ============================================================
 
 const SAVE_KEY = 'dungster-save';
-const SAVE_VERSION = 8;
+const SAVE_VERSION = 9;
 
 function saveGame(engine) {
   const save = {
@@ -3986,6 +4070,11 @@ function migrateSave(save) {
     if (!s.guildMissions) s.guildMissions = { active: null, progress: {}, completed: 0, available: [] };
     if (!s.activeBlessingCombos) s.activeBlessingCombos = [];
     save.version = 8;
+  }
+  if (save.version === 8) {
+    const s = save.state;
+    if (!s.meditations) s.meditations = { innerPeace: false, divineWrath: false, sacredVigil: false };
+    save.version = 9;
   }
   return save;
 }
@@ -4529,6 +4618,36 @@ function DevotionsPanel({ faith, devotions, guildHallLevel, onToggle }) {
   `;
 }
 
+function MeditationsPanel({ faith, meditations, templeLevel, onToggle }) {
+  if (templeLevel < 15) return null;
+  const types = Object.keys(MEDITATION_INFO);
+  return html`
+    <div class="card">
+      <div class="card-title">Meditations</div>
+      <div class="blessings-row">
+        ${types.map(type => {
+          const info = MEDITATION_INFO[type];
+          const active = meditations[type];
+          const meetsReq = templeLevel >= info.templeReq;
+          return html`
+            <button
+              key=${type}
+              class="btn btn-blessing ${active ? 'active' : ''}"
+              style=${{ background: active ? '#4a148c' : undefined, borderColor: active ? '#7b1fa2' : undefined }}
+              disabled=${!meetsReq && !active}
+              onClick=${() => onToggle(type)}
+            >
+              ${info.name}
+              <span style=${{ display: 'block', fontSize: '0.7rem' }}>${info.desc}</span>
+              <span class="blessing-cost">${active ? 'ON (-' + info.drain + '/s)' : !meetsReq ? 'Temple Lv' + info.templeReq : 'OFF'}</span>
+            </button>
+          `;
+        })}
+      </div>
+    </div>
+  `;
+}
+
 function RelicsPanel({ gems, relics, templeLevel, onPurchase }) {
   if (templeLevel < 5) return null;
   const types = Object.keys(RELIC_INFO);
@@ -4656,6 +4775,11 @@ function PlayerStats({ stats }) {
           <span class="stat-val">${formatNumber(stats.regenPerSec)}</span>
         </div>
       </div>
+      ${stats.piety && stats.piety.wipeDodge > 0.01 && html`
+        <div style=${{ marginTop: '8px', fontSize: '0.8rem', color: '#ce93d8' }}>
+          Piety: +${stats.piety.regen.toFixed(1)} regen, -${stats.piety.roomSpeed.toFixed(1)}% speed, ${stats.piety.wipeDodge.toFixed(1)}% dodge, +${stats.piety.xpBoost.toFixed(1)}% XP
+        </div>
+      `}
     </div>
   `;
 }
@@ -5456,6 +5580,14 @@ function App() {
     }
   }, []);
 
+  const handleToggleMeditation = useCallback((type) => {
+    if (engine.toggleMeditation(type)) {
+      const info = MEDITATION_INFO[type];
+      const active = engine.state.meditations[type];
+      addToast('achievement', info.name + (active ? ' activated' : ' deactivated'));
+    }
+  }, []);
+
   const handlePurchaseRelic = useCallback((type) => {
     if (engine.purchaseRelic(type)) {
       const info = RELIC_INFO[type];
@@ -5735,6 +5867,10 @@ function App() {
           const dInfo = DEVOTION_INFO[events.devotionDeactivated];
           if (dInfo) addToast('boss', dInfo.name + ' deactivated -- out of faith!');
         }
+        if (events.meditationDeactivated) {
+          const mInfo = MEDITATION_INFO[events.meditationDeactivated];
+          if (mInfo) addToast('boss', mInfo.name + ' deactivated -- out of faith!');
+        }
         if (events.rankUp) {
           const rankInfo = GUILD_RANKS[events.rankUp];
           if (rankInfo) addToast('achievement', 'Guild rank up: ' + rankInfo.name + '!');
@@ -5766,6 +5902,10 @@ function App() {
       }
       if (engine.state.totalDeaths > prevDeaths) {
         soundEngine.play('wipe');
+      }
+      if (engine.lastRunResult && engine.lastRunResult.dodged) {
+        addToast('milestone', 'Divine Intervention! Dodged a wipe!');
+        engine.lastRunResult.dodged = false;
       }
       // item drop toast
       if (engine.lastRunResult && engine.lastRunResult.itemDrop) {
@@ -5952,6 +6092,12 @@ function App() {
           devotions=${s.devotions || {}}
           guildHallLevel=${s.buildings.guildHall ? s.buildings.guildHall.level : 0}
           onToggle=${handleToggleDevotion}
+        />
+        <${MeditationsPanel}
+          faith=${s.faith}
+          meditations=${s.meditations || {}}
+          templeLevel=${s.buildings.temple.level}
+          onToggle=${handleToggleMeditation}
         />
         <${RelicsPanel}
           gems=${s.gems}
