@@ -760,11 +760,64 @@
   .party-member {
     display: flex;
     align-items: center;
-    gap: 4px;
-    padding: 3px 8px;
+    gap: 6px;
+    padding: 6px 10px;
     background: #0f3460;
     border-radius: 4px;
     font-size: 0.8rem;
+    flex-wrap: wrap;
+  }
+  .member-details {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    flex: 1;
+    min-width: 120px;
+  }
+  .member-name { font-weight: bold; }
+  .member-level { font-size: 0.7rem; color: #4fc3f7; }
+  .member-tier { font-size: 0.65rem; color: #ffa726; }
+  .member-spec { font-size: 0.65rem; color: #ce93d8; }
+  .xp-bar {
+    width: 100%;
+    height: 4px;
+    background: #1a1a2e;
+    border-radius: 2px;
+    overflow: hidden;
+    margin-top: 2px;
+  }
+  .xp-fill {
+    height: 100%;
+    background: #4fc3f7;
+    border-radius: 2px;
+    transition: width 0.3s;
+  }
+  .btn-dismiss {
+    padding: 2px 6px;
+    font-size: 0.65rem;
+    background: #37474f;
+    border-color: #455a64;
+    color: #888;
+  }
+  .btn-dismiss:hover:not(:disabled) { background: #b71c1c; color: #fff; }
+  .btn-spec {
+    padding: 3px 8px;
+    font-size: 0.7rem;
+    background: #4a148c;
+    border-color: #6a1b9a;
+  }
+  .btn-spec:hover:not(:disabled) { background: #6a1b9a; }
+  .btn-promote {
+    padding: 3px 8px;
+    font-size: 0.7rem;
+    background: #e65100;
+    border-color: #ef6c00;
+  }
+  .btn-promote:hover:not(:disabled) { background: #ef6c00; }
+  .tavern-perks {
+    font-size: 0.75rem;
+    color: #888;
+    margin-bottom: 8px;
   }
   .class-dot {
     width: 8px;
@@ -1056,7 +1109,9 @@ class GameEngine {
     }
     if (type === 'recruit') {
       const p = this.config.party;
-      return p.recruitBaseCost * Math.pow(p.recruitGrowthRate, this.state.partyRecruitCount);
+      const tavernLevel = this.state.buildings.tavern ? this.state.buildings.tavern.level : 0;
+      const discount = Math.max(0.5, 1 - tavernLevel * 0.03);
+      return p.recruitBaseCost * Math.pow(p.recruitGrowthRate, this.state.partyRecruitCount) * discount;
     }
     return Infinity;
   }
@@ -1068,12 +1123,20 @@ class GameEngine {
     const starDustBonus = 1 + this.state.totalStarDust * 0.01;
     const guildRank = this.state.guildRank || 0;
     const rankGoldBonus = guildRank >= 1 ? 1.05 : 1.0; // Apprentice perk
+    const moraleBonus = (this.state.synergiesDiscovered && this.state.synergiesDiscovered.partyMorale) ? 1.1 : 1.0;
+    // scout specialization gold bonus
+    let scoutBonus = 1.0;
+    for (const m of this.state.party) {
+      if (m.specialization === 'b' && m.classType === 'rogue') scoutBonus *= 1.25;
+    }
     return eco.baseGoldPerRoom
       * Math.pow(eco.goldDepthScale, depth)
       * (1 + partySize * eco.partySizeGoldBonus)
       * goldBoost
       * starDustBonus
-      * rankGoldBonus;
+      * rankGoldBonus
+      * moraleBonus
+      * scoutBonus;
   }
 
   _calculatePlayerStats() {
@@ -1104,43 +1167,94 @@ class GameEngine {
     totalDmg *= (1 + this.state.totalStarDust * 0.02);
     totalHP *= (1 + this.state.totalStarDust * 0.02);
 
-    // party members with formation awareness
+    // party members with formation awareness, leveling, tiers, specs
     let frontHP = 0;
     let backHP = 0;
+    let partyDmgMult = 1;
     const formation = this.state.formation || { front: [], back: [] };
     for (let i = 0; i < this.state.party.length; i++) {
       const member = this.state.party[i];
-      const classCfg = this.config.party.classes[member.classType];
+      const tier = member.tier || 1;
+      const tierData = (typeof CLASS_TIERS !== 'undefined' && CLASS_TIERS[tier]) ? CLASS_TIERS[tier][member.classType] : null;
+      const classCfg = tierData || this.config.party.classes[member.classType];
       if (!classCfg) continue;
+      const memberLevel = member.level || 1;
+      const levelBonus = 1 + (memberLevel - 1) * 0.08;
       const inFront = formation.front.includes(i);
       const inBack = formation.back.includes(i);
+      const spec = member.specialization;
+      const specInfo = spec && typeof SPECIALIZATIONS !== 'undefined' ? SPECIALIZATIONS[member.classType] : null;
+      const specEffect = specInfo ? specInfo[spec] : null;
+
+      let memberDmgMult = levelBonus;
+      let memberHPMult = levelBonus;
+
+      // class-specific level scaling
+      if (member.classType === 'warrior') memberHPMult *= (1 + (memberLevel - 1) * 0.02);
+      if (member.classType === 'mage') memberDmgMult *= (1 + (memberLevel - 1) * 0.03);
 
       if (inFront) {
-        totalDmg += c.basePlayerDmg * classCfg.dmgMult * 0.5 * 1.3;
-        const hp = c.basePlayerHP * classCfg.hpMult * 0.5;
+        let frontDmgBonus = 1.3;
+        if (specEffect && specEffect.effect === 'frontDmg') frontDmgBonus *= 1.3;
+        totalDmg += c.basePlayerDmg * classCfg.dmgMult * 0.5 * frontDmgBonus * memberDmgMult;
+        const hp = c.basePlayerHP * classCfg.hpMult * 0.5 * memberHPMult;
         totalHP += hp;
         frontHP += hp;
       } else if (inBack) {
-        totalDmg += c.basePlayerDmg * classCfg.dmgMult * 0.5;
-        const hp = c.basePlayerHP * classCfg.hpMult * 0.5 * 0.8;
+        totalDmg += c.basePlayerDmg * classCfg.dmgMult * 0.5 * memberDmgMult;
+        const hp = c.basePlayerHP * classCfg.hpMult * 0.5 * 0.8 * memberHPMult;
         totalHP += hp;
         backHP += hp;
-        // back row class specials
         if (classCfg.critBonus) totalCritChance += classCfg.critBonus * 1.2;
-        if (classCfg.regenPerSec) regenPerSec += classCfg.regenPerSec * 1.2;
-        if (member.classType === 'mage') totalDmg += c.basePlayerDmg * classCfg.dmgMult * 0.5 * 0.2;
+        let memberRegen = classCfg.regenPerSec || 0;
+        if (specEffect && specEffect.effect === 'doubleRegen') memberRegen *= 2;
+        if (specEffect && specEffect.effect === 'paladin') memberRegen *= 0.5;
+        if (memberRegen) regenPerSec += memberRegen * 1.2 + (memberLevel - 1) * 0.3;
+        if (member.classType === 'mage') totalDmg += c.basePlayerDmg * classCfg.dmgMult * 0.5 * 0.2 * memberDmgMult;
       } else {
-        // not in any row, default contribution
-        totalHP += c.basePlayerHP * classCfg.hpMult * 0.5;
-        totalDmg += c.basePlayerDmg * classCfg.dmgMult * 0.5;
+        totalHP += c.basePlayerHP * classCfg.hpMult * 0.5 * memberHPMult;
+        totalDmg += c.basePlayerDmg * classCfg.dmgMult * 0.5 * memberDmgMult;
       }
-      if (!inBack && classCfg.critBonus) totalCritChance += classCfg.critBonus;
-      if (!inBack && classCfg.regenPerSec) regenPerSec += classCfg.regenPerSec;
+      if (!inBack && classCfg.critBonus) {
+        totalCritChance += classCfg.critBonus;
+        if (member.classType === 'rogue') totalCritChance += (memberLevel - 1) * 0.005;
+      }
+      if (!inBack && classCfg.regenPerSec) {
+        let regen = classCfg.regenPerSec + (memberLevel - 1) * 0.3;
+        if (specEffect && specEffect.effect === 'doubleRegen') regen *= 2;
+        if (specEffect && specEffect.effect === 'paladin') regen *= 0.5;
+        regenPerSec += regen;
+      }
+
+      // specialization passives
+      if (specEffect) {
+        if (specEffect.effect === 'paladin' && inBack) {
+          totalHP += c.basePlayerHP * classCfg.hpMult * 0.5 * memberHPMult * 0.5;
+          totalDmg += c.basePlayerDmg * classCfg.dmgMult * 0.5 * memberDmgMult * 0.3;
+        }
+        if (specEffect.effect === 'eleDmg') totalDmg += c.basePlayerDmg * classCfg.dmgMult * 0.5 * memberDmgMult * 0.3;
+        if (specEffect.effect === 'partyDmg') partyDmgMult *= 1.15;
+      }
+
+      // tier aoeBonus (Archmage)
+      if (classCfg.aoeBonus) partyDmgMult *= (1 + classCfg.aoeBonus);
+      // tier partyRegen (Bishop)
+      if (classCfg.partyRegen) regenPerSec += classCfg.partyRegen * this.state.party.length;
+    }
+
+    totalDmg *= partyDmgMult;
+
+    // tavern bonus
+    const tavernLevel = this.state.buildings.tavern ? this.state.buildings.tavern.level : 0;
+    if (tavernLevel > 0) {
+      const tavernBonus = 1 + tavernLevel * 0.02;
+      totalDmg *= tavernBonus;
+      totalHP *= tavernBonus;
     }
 
     // guild rank perks
     const guildRank = this.state.guildRank || 0;
-    if (guildRank >= 3) totalCritChance += 0.10; // Expert perk
+    if (guildRank >= 3) totalCritChance += 0.10;
 
     // potion effects
     if (this.state.potionEffects && this.state.potionEffects.dmgBoostTimer > 0) {
@@ -1262,6 +1376,9 @@ class GameEngine {
       result.lootDropped = true;
       result.lootGold = bonusGold;
     }
+
+    // award party XP
+    result.levelUps = this._awardPartyXP(floor);
 
     // advance room
     this.state.dungeon.currentRoom++;
@@ -1386,7 +1503,7 @@ class GameEngine {
     if (this.state.gold < cost) return false;
     this.state.gold -= cost;
     const idx = this.state.party.length;
-    this.state.party.push({ classType, level: 1 });
+    this.state.party.push({ classType, level: 1, xp: 0, tier: 1, specialization: null });
     this.state.partyRecruitCount++;
     // auto-assign to formation
     if (this.state.formation) {
@@ -1542,6 +1659,60 @@ class GameEngine {
     if (this.state.gems < cost) return false;
     this.state.gems -= cost;
     this.state.guildUpgrades[type]++;
+    return true;
+  }
+
+  _xpForLevel(level) {
+    return Math.floor(50 * Math.pow(1.3, level - 1));
+  }
+
+  _awardPartyXP(floor) {
+    const baseXP = 10 + floor * 2;
+    const tavernLevel = this.state.buildings.tavern ? this.state.buildings.tavern.level : 0;
+    let xpRate = 1 + tavernLevel * 0.05;
+    if (this.state.synergiesDiscovered && this.state.synergiesDiscovered.partyMorale) xpRate *= 1.25;
+    const levelUps = [];
+    for (const member of this.state.party) {
+      if (!member.xp && member.xp !== 0) member.xp = 0;
+      member.xp += baseXP * xpRate;
+      let needed = this._xpForLevel(member.level);
+      while (member.xp >= needed) {
+        member.xp -= needed;
+        member.level++;
+        levelUps.push(member);
+        needed = this._xpForLevel(member.level);
+      }
+    }
+    return levelUps;
+  }
+
+  dismissPartyMember(index) {
+    if (index < 0 || index >= this.state.party.length) return false;
+    this.state.party.splice(index, 1);
+    // re-index formation
+    if (this.state.formation) {
+      const reindex = (arr) => arr.filter(i => i !== index).map(i => i > index ? i - 1 : i);
+      this.state.formation.front = reindex(this.state.formation.front);
+      this.state.formation.back = reindex(this.state.formation.back);
+    }
+    return true;
+  }
+
+  promoteMember(index) {
+    const member = this.state.party[index];
+    if (!member) return false;
+    const tavernLevel = this.state.buildings.tavern ? this.state.buildings.tavern.level : 0;
+    const maxTier = tavernLevel >= 10 ? 3 : tavernLevel >= 5 ? 2 : 1;
+    if (member.tier >= maxTier) return false;
+    member.tier++;
+    return true;
+  }
+
+  specializeMember(index, choice) {
+    const member = this.state.party[index];
+    if (!member || member.level < 10 || member.specialization) return false;
+    if (choice !== 'a' && choice !== 'b') return false;
+    member.specialization = choice;
     return true;
   }
 
@@ -1971,7 +2142,7 @@ function formatDuration(seconds) {
 // ============================================================
 
 const SAVE_KEY = 'dungster-save';
-const SAVE_VERSION = 3;
+const SAVE_VERSION = 4;
 
 function saveGame(engine) {
   const save = {
@@ -2005,6 +2176,17 @@ function migrateSave(save) {
     if (!s.guildUpgrades) s.guildUpgrades = { xpBoost: 0, lootLuck: 0, roomSpeed: 0, partySizeLimit: 0 };
     if (!s.formationPresets) s.formationPresets = [null, null, null];
     save.version = 3;
+  }
+  if (save.version === 3) {
+    const s = save.state;
+    if (s.party) {
+      for (const m of s.party) {
+        if (m.xp === undefined) m.xp = 0;
+        if (m.tier === undefined) m.tier = 1;
+        if (m.specialization === undefined) m.specialization = null;
+      }
+    }
+    save.version = 4;
   }
   return save;
 }
@@ -2142,6 +2324,46 @@ function cleanupToasts() {
 // ============================================================
 // SYNERGY CODEX DATA
 // ============================================================
+
+const CLASS_TIERS = {
+  1: {
+    warrior: { hpMult: 1.5, dmgMult: 0.8, name: 'Warrior' },
+    rogue: { hpMult: 0.8, dmgMult: 1.0, critBonus: 0.10, name: 'Rogue' },
+    cleric: { hpMult: 1.0, dmgMult: 0.6, regenPerSec: 2, name: 'Cleric' },
+    mage: { hpMult: 0.7, dmgMult: 1.4, name: 'Mage' },
+  },
+  2: {
+    warrior: { hpMult: 1.8, dmgMult: 0.9, name: 'Knight' },
+    rogue: { hpMult: 0.8, dmgMult: 1.1, critBonus: 0.18, name: 'Assassin' },
+    cleric: { hpMult: 1.1, dmgMult: 0.6, regenPerSec: 4, name: 'Priest' },
+    mage: { hpMult: 0.75, dmgMult: 1.7, name: 'Sorcerer' },
+  },
+  3: {
+    warrior: { hpMult: 2.2, dmgMult: 1.0, regenPerSec: 1, name: 'Champion' },
+    rogue: { hpMult: 0.85, dmgMult: 1.2, critBonus: 0.25, name: 'Shadow' },
+    cleric: { hpMult: 1.2, dmgMult: 0.8, regenPerSec: 6, partyRegen: 1, name: 'Bishop' },
+    mage: { hpMult: 0.8, dmgMult: 2.0, aoeBonus: 0.15, name: 'Archmage' },
+  },
+};
+
+const SPECIALIZATIONS = {
+  warrior: {
+    a: { name: 'Vanguard', desc: '+30% front row damage', effect: 'frontDmg' },
+    b: { name: 'Guardian', desc: 'Absorbs 20% party damage', effect: 'guardian' },
+  },
+  rogue: {
+    a: { name: 'Duelist', desc: '+50% crit multiplier', effect: 'critMult' },
+    b: { name: 'Scout', desc: '+25% gold find', effect: 'goldFind' },
+  },
+  cleric: {
+    a: { name: 'Healer', desc: '2x regen', effect: 'doubleRegen' },
+    b: { name: 'Paladin', desc: '+50% HP, +30% dmg, -50% regen', effect: 'paladin' },
+  },
+  mage: {
+    a: { name: 'Elementalist', desc: '+30% damage', effect: 'eleDmg' },
+    b: { name: 'Enchanter', desc: '+15% all party damage', effect: 'partyDmg' },
+  },
+};
 
 const SYNERGY_INFO = {
   forgedArms: { name: 'Forged Arms', desc: 'Blacksmith Lv3 + Weapon Lv3: Enhanced weapon forging', hint: 'Forge-related' },
@@ -2507,12 +2729,17 @@ function BlessingsPanel({ faith, blessings, onActivate }) {
   `;
 }
 
-function PartyPanel({ gold, party, recruitCost, onRecruit, maxPartySize }) {
+function PartyPanel({ gold, party, recruitCost, onRecruit, maxPartySize, tavernLevel, onDismiss, onPromote, onSpecialize }) {
   const classes = ['warrior', 'rogue', 'cleric', 'mage'];
   const isFull = party.length >= maxPartySize;
+  const maxTier = tavernLevel >= 10 ? 3 : tavernLevel >= 5 ? 2 : 1;
+
   return html`
     <div class="card">
       <div class="card-title">Party (${party.length}/${maxPartySize})</div>
+      <div class="tavern-perks">
+        Tavern Lv${tavernLevel}: +${(tavernLevel * 5)}% XP, -${Math.min(50, tavernLevel * 3)}% recruit cost, +${(tavernLevel * 2)}% party stats
+      </div>
       <div class="recruit-row">
         ${classes.map(cls => html`
           <button
@@ -2528,13 +2755,42 @@ function PartyPanel({ gold, party, recruitCost, onRecruit, maxPartySize }) {
         `)}
       </div>
       ${party.length > 0 && html`
-        <div class="party-roster">
-          ${party.map((m, i) => html`
-            <div key=${i} class="party-member">
-              <span class="class-dot ${CLASS_INFO[m.classType].dot}"></span>
-              ${CLASS_INFO[m.classType].name}
-            </div>
-          `)}
+        <div class="party-roster" style=${{ flexDirection: 'column' }}>
+          ${party.map((m, i) => {
+            const tier = m.tier || 1;
+            const tierData = CLASS_TIERS[tier] ? CLASS_TIERS[tier][m.classType] : null;
+            const tierName = tierData ? tierData.name : CLASS_INFO[m.classType].name;
+            const xpNeeded = engine._xpForLevel(m.level);
+            const xpPct = xpNeeded > 0 ? Math.min(100, ((m.xp || 0) / xpNeeded) * 100) : 0;
+            const canPromote = tier < maxTier;
+            const canSpec = m.level >= 10 && !m.specialization;
+            const specName = m.specialization && SPECIALIZATIONS[m.classType] ? SPECIALIZATIONS[m.classType][m.specialization].name : null;
+            return html`
+              <div key=${i} class="party-member">
+                <span class="class-dot ${CLASS_INFO[m.classType].dot}"></span>
+                <div class="member-details">
+                  <div>
+                    <span class="member-name">${tierName}</span>
+                    <span class="member-level"> Lv.${m.level}</span>
+                    ${tier > 1 && html`<span class="member-tier"> T${tier}</span>`}
+                    ${specName && html`<span class="member-spec"> [${specName}]</span>`}
+                  </div>
+                  <div class="xp-bar">
+                    <div class="xp-fill" style=${{ width: xpPct + '%' }}></div>
+                  </div>
+                  <div style=${{ fontSize: '0.65rem', color: '#666' }}>${formatNumber(m.xp || 0)}/${formatNumber(xpNeeded)} XP</div>
+                </div>
+                <div style=${{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
+                  ${canPromote && html`<button class="btn btn-promote" onClick=${() => onPromote(i)}>Promote</button>`}
+                  ${canSpec && html`
+                    <button class="btn btn-spec" onClick=${() => onSpecialize(i, 'a')}>${SPECIALIZATIONS[m.classType].a.name}</button>
+                    <button class="btn btn-spec" onClick=${() => onSpecialize(i, 'b')}>${SPECIALIZATIONS[m.classType].b.name}</button>
+                  `}
+                  <button class="btn btn-dismiss" onClick=${() => onDismiss(i)}>X</button>
+                </div>
+              </div>
+            `;
+          })}
         </div>
       `}
     </div>
@@ -3114,6 +3370,39 @@ function App() {
     engine.recruitPartyMember(classType);
   }, []);
 
+  const handleDismiss = useCallback((index) => {
+    const m = engine.state.party[index];
+    if (!m) return;
+    const tierData = CLASS_TIERS[m.tier || 1] ? CLASS_TIERS[m.tier || 1][m.classType] : null;
+    const name = tierData ? tierData.name : CLASS_INFO[m.classType].name;
+    if (confirm('Dismiss ' + name + ' Lv.' + m.level + '? This frees a party slot but the member is lost.')) {
+      engine.dismissPartyMember(index);
+      addToast('achievement', name + ' dismissed');
+    }
+  }, []);
+
+  const handlePromote = useCallback((index) => {
+    if (engine.promoteMember(index)) {
+      const m = engine.state.party[index];
+      const tierData = CLASS_TIERS[m.tier] ? CLASS_TIERS[m.tier][m.classType] : null;
+      const name = tierData ? tierData.name : m.classType;
+      soundEngine.play('upgrade');
+      addToast('achievement', 'Promoted to ' + name + '!');
+    }
+  }, []);
+
+  const handleSpecialize = useCallback((index, choice) => {
+    const m = engine.state.party[index];
+    if (!m) return;
+    const specInfo = SPECIALIZATIONS[m.classType][choice];
+    if (confirm('Specialize as ' + specInfo.name + '? (' + specInfo.desc + ') This is permanent.')) {
+      if (engine.specializeMember(index, choice)) {
+        soundEngine.play('milestone');
+        addToast('synergy', 'Specialized as ' + specInfo.name + '!');
+      }
+    }
+  }, []);
+
   const handleUsePotion = useCallback((type) => {
     if (engine.usePotion(type)) {
       addToast('potion', 'Used ' + POTION_INFO[type].name + '!');
@@ -3294,6 +3583,14 @@ function App() {
       if (engine.state.totalDeaths > prevDeaths) {
         soundEngine.play('wipe');
       }
+      if (engine.lastRunResult && engine.lastRunResult.levelUps && engine.lastRunResult.levelUps.length > 0) {
+        for (const m of engine.lastRunResult.levelUps) {
+          const tierData = CLASS_TIERS[m.tier || 1] ? CLASS_TIERS[m.tier || 1][m.classType] : null;
+          const name = tierData ? tierData.name : CLASS_INFO[m.classType].name;
+          addToast('milestone', name + ' reached Lv.' + m.level + '!');
+        }
+        engine.lastRunResult.levelUps = [];
+      }
 
       updateCombatLog();
 
@@ -3460,6 +3757,10 @@ function App() {
           recruitCost=${recruitCost}
           onRecruit=${handleRecruit}
           maxPartySize=${engine.getMaxPartySize()}
+          tavernLevel=${s.buildings.tavern ? s.buildings.tavern.level : 0}
+          onDismiss=${handleDismiss}
+          onPromote=${handlePromote}
+          onSpecialize=${handleSpecialize}
         />
       `}
 
