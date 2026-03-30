@@ -3004,6 +3004,9 @@ function App() {
       lastBossKills = 0;
       lastKills = 0;
       setLastSaveTime(null);
+      accumulatorRef.current = 0;
+      lastFrameRef.current = performance.now();
+      saveTimerRef.current = 0;
     }
   }, []);
 
@@ -3047,6 +3050,9 @@ function App() {
       lastKills = engine.state.totalKills;
       saveGame(engine);
       setLastSaveTime(Date.now());
+      accumulatorRef.current = 0;
+      lastFrameRef.current = performance.now();
+      saveTimerRef.current = 0;
     }
     setShowPrestigeDialog(false);
   }, []);
