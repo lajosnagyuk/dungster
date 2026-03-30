@@ -413,6 +413,22 @@
     color: #29b6f6;
     margin-top: 4px;
   }
+  .potion-effect-1 {
+    color: #29b6f6;
+  }
+  .potion-effect-2 {
+    color: #66bb6a;
+    text-shadow: 0 0 4px rgba(102, 187, 106, 0.4);
+  }
+  .potion-effect-3 {
+    color: #ffa726;
+    text-shadow: 0 0 6px rgba(255, 167, 38, 0.5);
+  }
+  .potion-effect-high {
+    color: #e94560;
+    text-shadow: 0 0 8px rgba(233, 69, 96, 0.6);
+    font-weight: bold;
+  }
 
   /* Equipment detail */
   .stat-breakdown {
@@ -1112,8 +1128,10 @@ class GameEngine {
       },
       potionEffects: {
         dmgBoostTimer: 0,
+        dmgBoostStacks: 0,
         speedBoostTimer: 0,
-        wipeShield: false,
+        speedBoostStacks: 0,
+        wipeShieldCount: 0,
       },
 
       milestones: {},
@@ -1349,7 +1367,8 @@ class GameEngine {
 
     // potion effects
     if (this.state.potionEffects && this.state.potionEffects.dmgBoostTimer > 0) {
-      totalDmg *= 1.5;
+      const stacks = this.state.potionEffects.dmgBoostStacks || 1;
+      totalDmg *= (1 + 0.5 * this._getPotionMultiplier(stacks));
     }
 
     return { totalHP, totalDmg, totalCritChance, regenPerSec, frontHP, backHP };
@@ -1417,8 +1436,8 @@ class GameEngine {
 
     if (!combat.won) {
       // HP potion wipe shield
-      if (this.state.potionEffects && this.state.potionEffects.wipeShield) {
-        this.state.potionEffects.wipeShield = false;
+      if (this.state.potionEffects && this.state.potionEffects.wipeShieldCount > 0) {
+        this.state.potionEffects.wipeShieldCount--;
         result.won = true;
         result.shieldUsed = true;
         this.state.dungeon.currentRoom++;
@@ -1499,8 +1518,8 @@ class GameEngine {
 
       if (!combat.won) {
         // HP potion wipe shield
-        if (this.state.potionEffects && this.state.potionEffects.wipeShield) {
-          this.state.potionEffects.wipeShield = false;
+        if (this.state.potionEffects && this.state.potionEffects.wipeShieldCount > 0) {
+          this.state.potionEffects.wipeShieldCount--;
           results.shieldUsed = true;
           // survive the wipe, skip to next room
           room++;
@@ -1679,13 +1698,42 @@ class GameEngine {
     if (!this.state.potions[type] || this.state.potions[type] <= 0) return false;
     this.state.potions[type]--;
     if (type === 'hp') {
-      this.state.potionEffects.wipeShield = true;
+      this.state.potionEffects.wipeShieldCount++;
     } else if (type === 'damage') {
-      this.state.potionEffects.dmgBoostTimer = 30;
+      const extension = this._getPotionTimerExtension(this.state.potionEffects.dmgBoostStacks);
+      this.state.potionEffects.dmgBoostTimer += extension;
+      this.state.potionEffects.dmgBoostStacks++;
     } else if (type === 'speed') {
-      this.state.potionEffects.speedBoostTimer = 30;
+      const extension = this._getPotionTimerExtension(this.state.potionEffects.speedBoostStacks);
+      this.state.potionEffects.speedBoostTimer += extension;
+      this.state.potionEffects.speedBoostStacks++;
     }
     return true;
+  }
+
+  _getPotionMultiplier(stacks) {
+    let total = 0;
+    for (let i = 1; i <= stacks; i++) total += 1 / Math.pow(i, 0.7);
+    return total;
+  }
+
+  _getPotionTimerExtension(currentStacks) {
+    return Math.max(2, Math.floor(30 / Math.pow(currentStacks + 1, 0.6)));
+  }
+
+  getMaxPotions() {
+    const alchLevel = this.state.buildings.alchemist ? this.state.buildings.alchemist.level : 0;
+    let max = 10;
+    max += Math.floor(alchLevel / 3);
+    if ((this.state.guildRank || 0) >= 2) max += 2;
+    return max;
+  }
+
+  useAllPotions(type) {
+    const count = this.state.potions[type] || 0;
+    if (count <= 0) return 0;
+    for (let i = 0; i < count; i++) this.usePotion(type);
+    return count;
   }
 
   getPrestigePreview() {
@@ -2105,9 +2153,15 @@ class GameEngine {
     if (this.state.potionEffects) {
       if (this.state.potionEffects.dmgBoostTimer > 0) {
         this.state.potionEffects.dmgBoostTimer = Math.max(0, this.state.potionEffects.dmgBoostTimer - deltaSeconds);
+        if (this.state.potionEffects.dmgBoostTimer <= 0) {
+          this.state.potionEffects.dmgBoostStacks = 0;
+        }
       }
       if (this.state.potionEffects.speedBoostTimer > 0) {
         this.state.potionEffects.speedBoostTimer = Math.max(0, this.state.potionEffects.speedBoostTimer - deltaSeconds);
+        if (this.state.potionEffects.speedBoostTimer <= 0) {
+          this.state.potionEffects.speedBoostStacks = 0;
+        }
       }
     }
 
@@ -2118,7 +2172,8 @@ class GameEngine {
       if (this.state.potions.brewTimer >= brewInterval) {
         this.state.potions.brewTimer -= brewInterval;
         const types = ['hp', 'damage', 'speed'];
-        const available = types.filter(t => this.state.potions[t] < 5);
+        const maxPotions = this.getMaxPotions();
+        const available = types.filter(t => this.state.potions[t] < maxPotions);
         if (available.length > 0) {
           const pick = available[Math.floor(this.rng.next() * available.length)];
           this.state.potions[pick]++;
@@ -2144,7 +2199,8 @@ class GameEngine {
         const guildRank = this.state.guildRank || 0;
         if (guildRank >= 4) roomTime *= 0.9; // Master perk
         if (this.state.potionEffects && this.state.potionEffects.speedBoostTimer > 0) {
-          roomTime /= 1.5;
+          const speedStacks = this.state.potionEffects.speedBoostStacks || 1;
+          roomTime /= (1 + 0.5 * this._getPotionMultiplier(speedStacks));
         }
         // Divine Haste devotion
         if (this.state.devotions && this.state.devotions.divineHaste) {
@@ -2428,7 +2484,7 @@ function formatDuration(seconds) {
 // ============================================================
 
 const SAVE_KEY = 'dungster-save';
-const SAVE_VERSION = 6;
+const SAVE_VERSION = 7;
 
 function saveGame(engine) {
   const save = {
@@ -2452,7 +2508,7 @@ function migrateSave(save) {
     if (s.bestMaxFloor === undefined) s.bestMaxFloor = s.dungeon ? s.dungeon.maxFloor || 0 : 0;
     if (s.currentRunStart === undefined) s.currentRunStart = 0;
     if (!s.potions) s.potions = { hp: 0, damage: 0, speed: 0, brewTimer: 0 };
-    if (!s.potionEffects) s.potionEffects = { dmgBoostTimer: 0, speedBoostTimer: 0, wipeShield: false };
+    if (!s.potionEffects) s.potionEffects = { dmgBoostTimer: 0, dmgBoostStacks: 0, speedBoostTimer: 0, speedBoostStacks: 0, wipeShieldCount: 0 };
     save.version = 2;
   }
   if (save.version === 2) {
@@ -2493,6 +2549,20 @@ function migrateSave(save) {
     if (!s.itemCollectionCount) s.itemCollectionCount = 0;
     if (!s.essenceFromDuplicates) s.essenceFromDuplicates = 0;
     save.version = 6;
+  }
+  if (save.version === 6) {
+    const s = save.state;
+    if (s.potionEffects) {
+      // Convert wipeShield boolean to wipeShieldCount number
+      if (typeof s.potionEffects.wipeShield === 'boolean') {
+        s.potionEffects.wipeShieldCount = s.potionEffects.wipeShield ? 1 : 0;
+        delete s.potionEffects.wipeShield;
+      }
+      if (s.potionEffects.wipeShieldCount === undefined) s.potionEffects.wipeShieldCount = 0;
+      if (s.potionEffects.dmgBoostStacks === undefined) s.potionEffects.dmgBoostStacks = s.potionEffects.dmgBoostTimer > 0 ? 1 : 0;
+      if (s.potionEffects.speedBoostStacks === undefined) s.potionEffects.speedBoostStacks = s.potionEffects.speedBoostTimer > 0 ? 1 : 0;
+    }
+    save.version = 7;
   }
   return save;
 }
@@ -3712,9 +3782,9 @@ const SYNERGY_INFO = {
 };
 
 const POTION_INFO = {
-  hp: { name: 'HP Potion', desc: 'Prevents next wipe', css: 'btn-potion-hp' },
-  damage: { name: 'Damage Potion', desc: '+50% damage for 30s', css: 'btn-potion-damage' },
-  speed: { name: 'Speed Potion', desc: '+50% room speed for 30s', css: 'btn-potion-speed' },
+  hp: { name: 'HP Potion', desc: 'Prevents next wipe (stacks)', css: 'btn-potion-hp' },
+  damage: { name: 'Damage Potion', desc: 'Damage boost (stacks)', css: 'btn-potion-damage' },
+  speed: { name: 'Speed Potion', desc: 'Speed boost (stacks)', css: 'btn-potion-speed' },
 };
 
 // ============================================================
@@ -4283,10 +4353,17 @@ function SynergyCodex({ synergiesDiscovered }) {
   `;
 }
 
-function PotionPanel({ potions, potionEffects, alchemistLevel, onUsePotion }) {
+function PotionPanel({ potions, potionEffects, alchemistLevel, maxPotions, onUsePotion, onChugAll }) {
   const brewInterval = 60 / (1 + alchemistLevel * 0.1);
   const brewRemaining = Math.max(0, Math.ceil(brewInterval - potions.brewTimer));
   const types = ['hp', 'damage', 'speed'];
+  const dmgStacks = potionEffects.dmgBoostStacks || 0;
+  const speedStacks = potionEffects.speedBoostStacks || 0;
+  const dmgMult = dmgStacks > 0 ? engine._getPotionMultiplier(dmgStacks) : 0;
+  const speedMult = speedStacks > 0 ? engine._getPotionMultiplier(speedStacks) : 0;
+  const dmgIntensity = dmgStacks >= 5 ? 'potion-effect-high' : dmgStacks >= 3 ? 'potion-effect-3' : dmgStacks >= 2 ? 'potion-effect-2' : 'potion-effect-1';
+  const speedIntensity = speedStacks >= 5 ? 'potion-effect-high' : speedStacks >= 3 ? 'potion-effect-3' : speedStacks >= 2 ? 'potion-effect-2' : 'potion-effect-1';
+  const shieldCount = potionEffects.wipeShieldCount || 0;
   return html`
     <div class="card">
       <div class="card-title">Potions</div>
@@ -4301,21 +4378,37 @@ function PotionPanel({ potions, potionEffects, alchemistLevel, onUsePotion }) {
               onClick=${() => onUsePotion(t)}
             >
               ${info.name}
-              <span class="potion-count">${potions[t]}/5</span>
+              <span class="potion-count">${potions[t]}/${maxPotions}</span>
               <span style=${{ display: 'block', fontSize: '0.65rem', marginTop: '2px' }}>${info.desc}</span>
+            </button>
+          `;
+        })}
+      </div>
+      <div class="potion-row" style="margin-top: 4px;">
+        ${types.map(t => {
+          const info = POTION_INFO[t];
+          return html`
+            <button
+              key=${'chug-' + t}
+              class="btn btn-potion ${info.css}"
+              style="font-size: 0.7rem; padding: 4px 8px; opacity: 0.85;"
+              disabled=${potions[t] <= 1}
+              onClick=${() => onChugAll(t)}
+            >
+              Chug All (${potions[t]})
             </button>
           `;
         })}
       </div>
       <div class="brew-timer">Next potion in ${brewRemaining}s</div>
       ${potionEffects.dmgBoostTimer > 0 && html`
-        <div class="potion-effect">Damage Boost: ${Math.ceil(potionEffects.dmgBoostTimer)}s remaining</div>
+        <div class="potion-effect ${dmgIntensity}">Damage Boost: x${formatNumber(1 + 0.5 * dmgMult)} (${dmgStacks} dose${dmgStacks !== 1 ? 's' : ''}) - ${Math.ceil(potionEffects.dmgBoostTimer)}s</div>
       `}
       ${potionEffects.speedBoostTimer > 0 && html`
-        <div class="potion-effect">Speed Boost: ${Math.ceil(potionEffects.speedBoostTimer)}s remaining</div>
+        <div class="potion-effect ${speedIntensity}">Speed Boost: x${formatNumber(1 + 0.5 * speedMult)} (${speedStacks} dose${speedStacks !== 1 ? 's' : ''}) - ${Math.ceil(potionEffects.speedBoostTimer)}s</div>
       `}
-      ${potionEffects.wipeShield && html`
-        <div class="potion-effect">Wipe Shield: ACTIVE</div>
+      ${shieldCount > 0 && html`
+        <div class="potion-effect ${shieldCount >= 5 ? 'potion-effect-high' : shieldCount >= 3 ? 'potion-effect-3' : 'potion-effect-1'}">Wipe Shield: ${shieldCount} charge${shieldCount !== 1 ? 's' : ''}</div>
       `}
     </div>
   `;
@@ -4667,7 +4760,9 @@ function EquipmentDetailPanel({ slot, info, level, cost, gold, onUpgrade, state 
       { label: 'Star Dust Bonus', value: '+' + (state.totalStarDust * 2) + '%' },
     ];
     if (state.potionEffects && state.potionEffects.dmgBoostTimer > 0) {
-      breakdown.push({ label: 'Damage Potion', value: '+50%' });
+      const stacks = state.potionEffects.dmgBoostStacks || 1;
+      const mult = engine._getPotionMultiplier(stacks);
+      breakdown.push({ label: 'Damage Potion (' + stacks + 'x)', value: '+' + Math.round(50 * mult) + '%' });
     }
     let partyDmg = 0;
     for (const m of state.party) {
@@ -4909,7 +5004,32 @@ function App() {
 
   const handleUsePotion = useCallback((type) => {
     if (engine.usePotion(type)) {
-      addToast('potion', 'Used ' + POTION_INFO[type].name + '!');
+      const pe = engine.state.potionEffects;
+      let extra = '';
+      if (type === 'damage' && pe.dmgBoostStacks > 1) {
+        extra = ' (x' + formatNumber(1 + 0.5 * engine._getPotionMultiplier(pe.dmgBoostStacks)) + ' total)';
+      } else if (type === 'speed' && pe.speedBoostStacks > 1) {
+        extra = ' (x' + formatNumber(1 + 0.5 * engine._getPotionMultiplier(pe.speedBoostStacks)) + ' total)';
+      } else if (type === 'hp' && pe.wipeShieldCount > 1) {
+        extra = ' (' + pe.wipeShieldCount + ' charges)';
+      }
+      addToast('potion', 'Used ' + POTION_INFO[type].name + '!' + extra);
+    }
+  }, []);
+
+  const handleChugAll = useCallback((type) => {
+    const count = engine.useAllPotions(type);
+    if (count > 0) {
+      const pe = engine.state.potionEffects;
+      let extra = '';
+      if (type === 'damage' && pe.dmgBoostStacks > 0) {
+        extra = ' - x' + formatNumber(1 + 0.5 * engine._getPotionMultiplier(pe.dmgBoostStacks)) + ' damage';
+      } else if (type === 'speed' && pe.speedBoostStacks > 0) {
+        extra = ' - x' + formatNumber(1 + 0.5 * engine._getPotionMultiplier(pe.speedBoostStacks)) + ' speed';
+      } else if (type === 'hp') {
+        extra = ' - ' + pe.wipeShieldCount + ' shield charges';
+      }
+      addToast('potion', 'Chugged ' + count + ' ' + POTION_INFO[type].name + 's!' + extra);
     }
   }, []);
 
@@ -5300,7 +5420,9 @@ function App() {
           potions=${s.potions}
           potionEffects=${s.potionEffects}
           alchemistLevel=${s.buildings.alchemist.level}
+          maxPotions=${engine.getMaxPotions()}
           onUsePotion=${handleUsePotion}
+          onChugAll=${handleChugAll}
         />
       `}
 
