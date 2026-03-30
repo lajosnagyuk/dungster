@@ -59,12 +59,137 @@
 
   /* Main layout */
   .main {
-    max-width: 900px;
+    max-width: 1200px;
     margin: 0 auto;
     padding: 16px;
+    display: grid;
+    grid-template-columns: 340px 1fr;
+    gap: 16px;
+    min-height: calc(100vh - 60px);
+  }
+  .left-column {
     display: flex;
     flex-direction: column;
     gap: 12px;
+  }
+  .right-column {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    min-height: 0;
+  }
+  .tab-bar {
+    display: flex;
+    gap: 2px;
+    background: #0a0a1a;
+    padding: 4px;
+    border-radius: 8px 8px 0 0;
+    flex-wrap: wrap;
+  }
+  .tab-btn {
+    padding: 8px 14px;
+    border: none;
+    border-radius: 6px 6px 0 0;
+    background: transparent;
+    color: #888;
+    cursor: pointer;
+    font-size: 0.8rem;
+    font-weight: 600;
+    letter-spacing: 0.5px;
+    transition: background 0.15s, color 0.15s;
+    position: relative;
+  }
+  .tab-btn:hover:not(.tab-disabled) {
+    background: #16213e;
+    color: #e0e0e0;
+  }
+  .tab-active {
+    background: #16213e;
+    color: #4fc3f7;
+  }
+  .tab-disabled {
+    opacity: 0.35;
+    cursor: not-allowed;
+  }
+  .tab-dot {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: #e94560;
+  }
+  .tab-content {
+    flex: 1;
+    overflow-y: auto;
+    background: #1a1a2e;
+    border: 1px solid #0f3460;
+    border-top: none;
+    border-radius: 0 0 8px 8px;
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .action-bar {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .mini-section {
+    background: #0f3460;
+    border-radius: 6px;
+    padding: 8px;
+  }
+  .mini-section-title {
+    font-size: 0.7rem;
+    text-transform: uppercase;
+    color: #888;
+    letter-spacing: 1px;
+    margin-bottom: 4px;
+  }
+  /* Stat bars for player stats */
+  .stat-bar-container {
+    margin-top: 4px;
+  }
+  .stat-bar-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 6px;
+  }
+  .stat-bar-label {
+    font-size: 0.7rem;
+    text-transform: uppercase;
+    color: #888;
+    letter-spacing: 1px;
+    width: 50px;
+    flex-shrink: 0;
+  }
+  .stat-bar-track {
+    flex: 1;
+    height: 14px;
+    background: #0a0a1a;
+    border-radius: 7px;
+    overflow: hidden;
+    position: relative;
+  }
+  .stat-bar-fill {
+    height: 100%;
+    border-radius: 7px;
+    transition: width 0.3s;
+  }
+  .stat-bar-fill-hp { background: linear-gradient(90deg, #b71c1c, #e94560); }
+  .stat-bar-fill-dmg { background: linear-gradient(90deg, #e65100, #ffa726); }
+  .stat-bar-value {
+    font-family: 'Courier New', monospace;
+    font-size: 1.1rem;
+    font-weight: bold;
+    color: #fff;
+    width: 80px;
+    text-align: right;
+    flex-shrink: 0;
   }
 
   /* Cards */
@@ -1080,6 +1205,17 @@
   }
 
   /* Responsive */
+  @media (max-width: 768px) {
+    .main {
+      grid-template-columns: 1fr;
+    }
+    .right-column {
+      min-height: auto;
+    }
+    .tab-content {
+      max-height: none;
+    }
+  }
   @media (max-width: 500px) {
     .header { flex-direction: column; gap: 8px; }
     .resources { gap: 16px; }
@@ -4446,7 +4582,7 @@ function WelcomeBackDialog({ rewards, onCollect }) {
   `;
 }
 
-function SettingsPanel({ settings, onClose, onToggleSound, onChangeVolume, onChangeSpeed, onExport, onImport }) {
+function SettingsPanel({ settings, onToggleSound, onChangeVolume, onChangeSpeed, onExport, onImport }) {
   const [importText, setImportText] = useState('');
   const [exportText, setExportText] = useState('');
 
@@ -4471,50 +4607,45 @@ function SettingsPanel({ settings, onClose, onToggleSound, onChangeVolume, onCha
   };
 
   return html`
-    <div class="modal-overlay" onClick=${onClose}>
-      <div class="modal-content" onClick=${e => e.stopPropagation()}>
-        <div class="modal-title">Settings</div>
-        <div class="settings-grid">
-          <div class="setting-row">
-            <span class="setting-label">Sound</span>
-            <div class="toggle ${settings.soundEnabled ? 'on' : ''}" onClick=${onToggleSound}>
-              <div class="toggle-knob"></div>
-            </div>
-          </div>
-          <div class="setting-row">
-            <span class="setting-label">Volume</span>
-            <input type="range" min="0" max="100" value=${settings.volume}
-              onInput=${e => onChangeVolume(parseInt(e.target.value))} />
-          </div>
-          <div class="setting-row">
-            <span class="setting-label">Game Speed</span>
-            <div class="setting-control">
-              ${[1, 2, 3].map(s => html`
-                <button key=${s}
-                  class="btn btn-speed ${settings.gameSpeed === s ? 'active' : ''}"
-                  onClick=${() => onChangeSpeed(s)}
-                >${s}x</button>
-              `)}
-            </div>
-          </div>
-          <div style=${{ borderTop: '1px solid #0f3460', paddingTop: '12px' }}>
-            <div class="setting-label" style=${{ marginBottom: '6px' }}>Export Save</div>
-            <button class="btn" onClick=${handleExport}>Export to Clipboard</button>
-            ${exportText && html`<textarea class="export-textarea" readonly value=${exportText}></textarea>`}
-          </div>
-          <div>
-            <div class="setting-label" style=${{ marginBottom: '6px' }}>Import Save</div>
-            <textarea class="export-textarea" placeholder="Paste save data here..."
-              value=${importText} onInput=${e => setImportText(e.target.value)}></textarea>
-            <button class="btn" style=${{ marginTop: '6px' }} onClick=${handleImport}
-              disabled=${!importText.trim()}>Import</button>
-          </div>
-          <div style=${{ textAlign: 'center', color: '#555', fontSize: '0.75rem', marginTop: '8px' }}>
-            Dungster v1.0
+    <div class="card">
+      <div class="card-title">Settings</div>
+      <div class="settings-grid">
+        <div class="setting-row">
+          <span class="setting-label">Sound</span>
+          <div class="toggle ${settings.soundEnabled ? 'on' : ''}" onClick=${onToggleSound}>
+            <div class="toggle-knob"></div>
           </div>
         </div>
-        <div class="modal-actions">
-          <button class="btn btn-modal-cancel" onClick=${onClose}>Close</button>
+        <div class="setting-row">
+          <span class="setting-label">Volume</span>
+          <input type="range" min="0" max="100" value=${settings.volume}
+            onInput=${e => onChangeVolume(parseInt(e.target.value))} />
+        </div>
+        <div class="setting-row">
+          <span class="setting-label">Game Speed</span>
+          <div class="setting-control">
+            ${[1, 2, 3].map(s => html`
+              <button key=${s}
+                class="btn btn-speed ${settings.gameSpeed === s ? 'active' : ''}"
+                onClick=${() => onChangeSpeed(s)}
+              >${s}x</button>
+            `)}
+          </div>
+        </div>
+        <div style=${{ borderTop: '1px solid #0f3460', paddingTop: '12px' }}>
+          <div class="setting-label" style=${{ marginBottom: '6px' }}>Export Save</div>
+          <button class="btn" onClick=${handleExport}>Export to Clipboard</button>
+          ${exportText && html`<textarea class="export-textarea" readonly value=${exportText}></textarea>`}
+        </div>
+        <div>
+          <div class="setting-label" style=${{ marginBottom: '6px' }}>Import Save</div>
+          <textarea class="export-textarea" placeholder="Paste save data here..."
+            value=${importText} onInput=${e => setImportText(e.target.value)}></textarea>
+          <button class="btn" style=${{ marginTop: '6px' }} onClick=${handleImport}
+            disabled=${!importText.trim()}>Import</button>
+        </div>
+        <div style=${{ textAlign: 'center', color: '#555', fontSize: '0.75rem', marginTop: '8px' }}>
+          Dungster v1.0
         </div>
       </div>
     </div>
@@ -4762,18 +4893,37 @@ function PartyPanel({ gold, party, recruitCost, onRecruit, maxPartySize, tavernL
 }
 
 function PlayerStats({ stats }) {
+  const maxStat = Math.max(stats.totalHP, stats.totalDmg, 1);
+  const hpPct = Math.min(100, (stats.totalHP / maxStat) * 100);
+  const dmgPct = Math.min(100, (stats.totalDmg / maxStat) * 100);
+  const frontHP = stats.frontHP || stats.totalHP;
+  const backHP = stats.backHP || 0;
   return html`
     <div class="card">
       <div class="card-title">Player Stats</div>
-      <div class="stats-grid">
-        <div class="stat-item">
-          <span class="stat-label">HP</span>
-          <span class="stat-val">${formatNumber(stats.totalHP)}</span>
+      <div class="stat-bar-container">
+        <div class="stat-bar-row">
+          <span class="stat-bar-label">HP</span>
+          <div class="stat-bar-track">
+            <div class="stat-bar-fill stat-bar-fill-hp" style=${{ width: hpPct + '%' }}></div>
+          </div>
+          <span class="stat-bar-value" style=${{ color: '#e94560' }}>${formatNumber(stats.totalHP)}</span>
         </div>
-        <div class="stat-item">
-          <span class="stat-label">Damage</span>
-          <span class="stat-val">${formatNumber(stats.totalDmg)}</span>
+        ${backHP > 0 && html`
+          <div style=${{ display: 'flex', gap: '12px', fontSize: '0.7rem', color: '#888', marginBottom: '6px', marginLeft: '58px' }}>
+            <span>Front: ${formatNumber(frontHP)}</span>
+            <span>Back: ${formatNumber(backHP)}</span>
+          </div>
+        `}
+        <div class="stat-bar-row">
+          <span class="stat-bar-label">DMG</span>
+          <div class="stat-bar-track">
+            <div class="stat-bar-fill stat-bar-fill-dmg" style=${{ width: dmgPct + '%' }}></div>
+          </div>
+          <span class="stat-bar-value" style=${{ color: '#ffa726' }}>${formatNumber(stats.totalDmg)}</span>
         </div>
+      </div>
+      <div class="stats-grid" style=${{ marginTop: '8px' }}>
         <div class="stat-item">
           <span class="stat-label">Crit</span>
           <span class="stat-val">${(stats.totalCritChance * 100).toFixed(1)}%</span>
@@ -4784,7 +4934,7 @@ function PlayerStats({ stats }) {
         </div>
       </div>
       ${stats.piety && stats.piety.wipeDodge > 0.01 && html`
-        <div style=${{ marginTop: '8px', fontSize: '0.8rem', color: '#ce93d8' }}>
+        <div style=${{ marginTop: '8px', fontSize: '0.75rem', color: '#ce93d8', borderTop: '1px solid #0f3460', paddingTop: '6px' }}>
           Piety: +${stats.piety.regen.toFixed(1)} regen, -${stats.piety.roomSpeed.toFixed(1)}% speed, ${stats.piety.wipeDodge.toFixed(1)}% dodge, +${stats.piety.xpBoost.toFixed(1)}% XP
         </div>
       `}
@@ -5526,16 +5676,160 @@ function BlessingCombosPanel({ activeCombos }) {
   `;
 }
 
+const TAB_DEFS = [
+  { id: 'town', label: 'Town', key: '1' },
+  { id: 'party', label: 'Party', key: '2' },
+  { id: 'guild', label: 'Guild', key: '3' },
+  { id: 'prestige', label: 'Prestige', key: '4' },
+  { id: 'collection', label: 'Collection', key: '5' },
+  { id: 'settings', label: 'Settings', key: '6' },
+];
+
+function TabBar({ tabs, activeTab, onTabChange, enabledTabs }) {
+  return html`
+    <div class="tab-bar">
+      ${tabs.map(tab => {
+        const enabled = !enabledTabs || enabledTabs[tab.id];
+        const isActive = activeTab === tab.id;
+        return html`
+          <button
+            key=${tab.id}
+            class="tab-btn ${isActive ? 'tab-active' : ''} ${!enabled ? 'tab-disabled' : ''}"
+            onClick=${() => enabled && onTabChange(tab.id)}
+            title=${tab.label + ' (' + tab.key + ')' + (!enabled ? ' - locked' : '')}
+          >
+            ${tab.label}
+          </button>
+        `;
+      })}
+    </div>
+  `;
+}
+
+function MiniPotionBar({ potions, potionEffects, maxPotions, onUsePotion, onChugAll }) {
+  const types = ['hp', 'damage', 'speed'];
+  const dmgStacks = potionEffects.dmgBoostStacks || 0;
+  const speedStacks = potionEffects.speedBoostStacks || 0;
+  const shieldCount = potionEffects.wipeShieldCount || 0;
+  return html`
+    <div class="mini-section">
+      <div class="mini-section-title">Potions</div>
+      <div style=${{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
+        ${types.map(t => {
+          const info = POTION_INFO[t];
+          return html`
+            <button
+              key=${t}
+              class="btn btn-potion ${info.css}"
+              style=${{ padding: '4px 8px', fontSize: '0.7rem', flex: '1', minWidth: '70px' }}
+              disabled=${potions[t] <= 0}
+              onClick=${() => onUsePotion(t)}
+            >
+              ${info.name.replace(' Potion', '')}
+              <span class="potion-count">${potions[t]}/${maxPotions}</span>
+            </button>
+          `;
+        })}
+      </div>
+      <div style=${{ display: 'flex', gap: '4px', marginTop: '3px' }}>
+        ${types.map(t => html`
+          <button
+            key=${'ca-' + t}
+            class="btn btn-potion ${POTION_INFO[t].css}"
+            style=${{ padding: '2px 4px', fontSize: '0.6rem', flex: '1', opacity: 0.8 }}
+            disabled=${potions[t] <= 1}
+            onClick=${() => onChugAll(t)}
+          >Chug(${potions[t]})</button>
+        `)}
+      </div>
+      ${(dmgStacks > 0 || speedStacks > 0 || shieldCount > 0) && html`
+        <div style=${{ marginTop: '4px', fontSize: '0.7rem' }}>
+          ${dmgStacks > 0 && html`<span style=${{ color: '#ffa726', marginRight: '8px' }}>DMG x${dmgStacks}</span>`}
+          ${speedStacks > 0 && html`<span style=${{ color: '#29b6f6', marginRight: '8px' }}>SPD x${speedStacks}</span>`}
+          ${shieldCount > 0 && html`<span style=${{ color: '#e94560' }}>Shield x${shieldCount}</span>`}
+        </div>
+      `}
+    </div>
+  `;
+}
+
+function MiniFaithBar({ gold, faith, templeLevel, onConvert }) {
+  const rate = CONFIG.economy.faithConversionRate * (1 + templeLevel * 0.1);
+  return html`
+    <div class="mini-section">
+      <div class="mini-section-title">Faith (${formatNumber(faith)})</div>
+      <div style=${{ display: 'flex', gap: '4px' }}>
+        ${[0.10, 0.25, 0.50].map(pct => {
+          const amount = Math.floor(gold * pct);
+          return html`
+            <button
+              key=${pct}
+              class="btn btn-convert"
+              style=${{ padding: '3px 6px', fontSize: '0.65rem', flex: '1' }}
+              disabled=${amount <= 0}
+              onClick=${() => onConvert(amount)}
+            >${Math.round(pct * 100)}%</button>
+          `;
+        })}
+      </div>
+    </div>
+  `;
+}
+
+function MiniMissionTracker({ guildMissions }) {
+  const active = guildMissions ? guildMissions.active : null;
+  if (!active) return null;
+  const progress = guildMissions.progress || {};
+  let pct = 0;
+  let text = '';
+  if (active.type === 'rooms') { pct = (progress.rooms || 0) / active.target; text = (progress.rooms || 0) + '/' + active.target; }
+  else if (active.type === 'bossKills') { pct = (progress.bossKills || 0) / active.target; text = (progress.bossKills || 0) + '/' + active.target; }
+  else if (active.type === 'goldConverted') { pct = (progress.goldConverted || 0) / active.target; text = formatNumber(progress.goldConverted || 0) + '/' + formatNumber(active.target); }
+  else if (active.type === 'floorReached') { pct = (engine.state.dungeon.currentFloor) / active.target; text = engine.state.dungeon.currentFloor + '/' + active.target; }
+  else if (active.type === 'partyLevels') { pct = (progress.partyLevels || 0) / active.target; text = (progress.partyLevels || 0) + '/' + active.target; }
+  else if (active.type === 'faithGained') { pct = (progress.faithGained || 0) / active.target; text = formatNumber(progress.faithGained || 0) + '/' + formatNumber(active.target); }
+  else if (active.type === 'itemsFound') { pct = (progress.itemsFound || 0) / active.target; text = (progress.itemsFound || 0) + '/' + active.target; }
+  pct = Math.min(1, pct);
+  return html`
+    <div class="mini-section">
+      <div class="mini-section-title">Mission: ${active.name}</div>
+      <div class="progress-bar" style=${{ height: '6px' }}>
+        <div class="progress-fill" style=${{ width: (pct * 100) + '%', background: '#ffa726' }}></div>
+      </div>
+      <div style=${{ fontSize: '0.65rem', color: '#888', marginTop: '2px' }}>${text}</div>
+    </div>
+  `;
+}
+
 function App() {
   const [tick, setTick] = useState(0);
   const [lastSaveTime, setLastSaveTime] = useState(null);
   const [showWelcomeBack, setShowWelcomeBack] = useState(offlineRewards !== null);
-  const [showSettings, setShowSettings] = useState(false);
   const [settings, setSettings] = useState(gameSettings);
+  const savedTab = (() => { try { return localStorage.getItem('dungster_activeTab') || 'town'; } catch(e) { return 'town'; } })();
+  const [activeTab, setActiveTab] = useState(savedTab);
   const frameRef = useRef(null);
   const lastFrameRef = useRef(performance.now());
   const accumulatorRef = useRef(0);
   const saveTimerRef = useRef(0);
+
+  const handleTabChange = useCallback((tabId) => {
+    setActiveTab(tabId);
+    try { localStorage.setItem('dungster_activeTab', tabId); } catch(e) {}
+  }, []);
+
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+      const num = parseInt(e.key);
+      if (num >= 1 && num <= 6) {
+        const tab = TAB_DEFS[num - 1];
+        if (tab) handleTabChange(tab.id);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [handleTabChange]);
 
   const doSave = useCallback(() => {
     saveGame(engine);
@@ -5989,23 +6283,21 @@ function App() {
   const showStarDust = s.totalStarDust > 0 || s.prestigeCount > 0;
   const canPrestige = s.dungeon.maxFloor >= CONFIG.prestige.unlockFloor;
 
+  const enabledTabs = {
+    town: true,
+    party: tavernUnlocked,
+    guild: guildHallUnlocked,
+    prestige: canPrestige || showStarDust,
+    collection: true,
+    settings: true,
+  };
+
   return html`
     <${ToastContainer} />
     ${showWelcomeBack && offlineRewards && html`
       <${WelcomeBackDialog}
         rewards=${offlineRewards}
         onCollect=${handleCollectOffline}
-      />
-    `}
-    ${showSettings && html`
-      <${SettingsPanel}
-        settings=${settings}
-        onClose=${() => setShowSettings(false)}
-        onToggleSound=${handleToggleSound}
-        onChangeVolume=${handleChangeVolume}
-        onChangeSpeed=${handleChangeSpeed}
-        onExport=${handleExport}
-        onImport=${handleImport}
       />
     `}
     ${showPrestigeDialog && html`
@@ -6026,203 +6318,265 @@ function App() {
       maxFloor=${s.dungeon.maxFloor}
     />
     <div class="main">
-      <${DungeonStatus}
-        dungeon=${s.dungeon}
-        roomsInFloor=${roomsInFloor}
-      />
-      <${SpeedIndicator} state=${s} />
-
-      <${PlayerStats} stats=${playerStats} />
-
-      ${canPrestige && html`
-        <${PrestigePanel}
-          state=${s}
-          onAscend=${() => setShowPrestigeDialog(true)}
+      <div class="left-column">
+        <${DungeonStatus}
+          dungeon=${s.dungeon}
+          roomsInFloor=${roomsInFloor}
         />
-      `}
 
-      <div class="panels-row">
-        ${visibleBuildings.map(name => html`
-          <div key=${name} class=${newlyUnlocked[name] ? 'newly-unlocked' : ''}>
-            <${BuildingPanel}
-              id=${name}
-              info=${BUILDING_INFO[name]}
-              level=${s.buildings[name].level}
-              cost=${engine.getCost('building', name)}
-              gold=${s.gold}
-              onUpgrade=${handleBuildingUpgrade}
+        <${PlayerStats} stats=${playerStats} />
+
+        <div class="action-bar">
+          ${alchemistUnlocked && html`
+            <${MiniPotionBar}
+              potions=${s.potions}
+              potionEffects=${s.potionEffects}
+              maxPotions=${engine.getMaxPotions()}
+              onUsePotion=${handleUsePotion}
+              onChugAll=${handleChugAll}
             />
-          </div>
-        `)}
+          `}
+          ${templeUnlocked && html`
+            <${MiniFaithBar}
+              gold=${s.gold}
+              faith=${s.faith}
+              templeLevel=${s.buildings.temple.level}
+              onConvert=${handleConvertFaith}
+            />
+          `}
+          ${guildHallUnlocked && html`
+            <${MiniMissionTracker}
+              guildMissions=${s.guildMissions || { active: null, progress: {}, completed: 0, available: [] }}
+            />
+          `}
+        </div>
 
-        <${EquipmentDetailPanel}
-          key="weapon"
-          slot="weapon"
-          info=${UPGRADE_INFO.weapon}
-          level=${s.upgrades.weapon.level}
-          cost=${engine.getCost('upgrade', 'weapon')}
-          gold=${s.gold}
-          onUpgrade=${handleEquipmentUpgrade}
-          state=${s}
-        />
+        <${CombatLog} log=${combatLog} />
 
-        <${EquipmentDetailPanel}
-          key="armor"
-          slot="armor"
-          info=${UPGRADE_INFO.armor}
-          level=${s.upgrades.armor.level}
-          cost=${engine.getCost('upgrade', 'armor')}
-          gold=${s.gold}
-          onUpgrade=${handleEquipmentUpgrade}
-          state=${s}
+        <${ControlBar}
+          onSave=${doSave}
+          onReset=${doReset}
+          lastSaveAgo=${lastSaveAgo}
+          onOpenSettings=${() => handleTabChange('settings')}
         />
       </div>
 
-      ${templeUnlocked && html`
-        <${TemplePanel}
-          gold=${s.gold}
-          faith=${s.faith}
-          templeLevel=${s.buildings.temple.level}
-          onConvert=${handleConvertFaith}
+      <div class="right-column">
+        <${TabBar}
+          tabs=${TAB_DEFS}
+          activeTab=${activeTab}
+          onTabChange=${handleTabChange}
+          enabledTabs=${enabledTabs}
         />
-        <${BlessingsPanel}
-          faith=${s.faith}
-          blessings=${s.blessings}
-          onActivate=${handleActivateBlessing}
-          templeLevel=${s.buildings.temple.level}
-          relics=${s.relics}
-        />
-        <${BlessingCombosPanel}
-          activeCombos=${s.activeBlessingCombos || []}
-        />
-        <${DevotionsPanel}
-          faith=${s.faith}
-          devotions=${s.devotions || {}}
-          guildHallLevel=${s.buildings.guildHall ? s.buildings.guildHall.level : 0}
-          onToggle=${handleToggleDevotion}
-        />
-        <${MeditationsPanel}
-          faith=${s.faith}
-          meditations=${s.meditations || {}}
-          templeLevel=${s.buildings.temple.level}
-          onToggle=${handleToggleMeditation}
-        />
-        <${RelicsPanel}
-          gems=${s.gems}
-          relics=${s.relics || {}}
-          templeLevel=${s.buildings.temple.level}
-          onPurchase=${handlePurchaseRelic}
-        />
-      `}
+        <div class="tab-content">
+          ${activeTab === 'town' && html`
+            <div class="panels-row">
+              ${visibleBuildings.map(name => html`
+                <div key=${name} class=${newlyUnlocked[name] ? 'newly-unlocked' : ''}>
+                  <${BuildingPanel}
+                    id=${name}
+                    info=${BUILDING_INFO[name]}
+                    level=${s.buildings[name].level}
+                    cost=${engine.getCost('building', name)}
+                    gold=${s.gold}
+                    onUpgrade=${handleBuildingUpgrade}
+                  />
+                </div>
+              `)}
+            </div>
 
-      ${tavernUnlocked && html`
-        <${PartyPanel}
-          gold=${s.gold}
-          party=${s.party}
-          recruitCost=${recruitCost}
-          onRecruit=${handleRecruit}
-          maxPartySize=${engine.getMaxPartySize()}
-          tavernLevel=${s.buildings.tavern ? s.buildings.tavern.level : 0}
-          onDismiss=${handleDismiss}
-          onPromote=${handlePromote}
-          onSpecialize=${handleSpecialize}
-        />
-      `}
+            <${EquipmentDetailPanel}
+              key="weapon"
+              slot="weapon"
+              info=${UPGRADE_INFO.weapon}
+              level=${s.upgrades.weapon.level}
+              cost=${engine.getCost('upgrade', 'weapon')}
+              gold=${s.gold}
+              onUpgrade=${handleEquipmentUpgrade}
+              state=${s}
+            />
 
-      ${alchemistUnlocked && html`
-        <${PotionPanel}
-          potions=${s.potions}
-          potionEffects=${s.potionEffects}
-          alchemistLevel=${s.buildings.alchemist.level}
-          maxPotions=${engine.getMaxPotions()}
-          onUsePotion=${handleUsePotion}
-          onChugAll=${handleChugAll}
-        />
-      `}
+            <${EquipmentDetailPanel}
+              key="armor"
+              slot="armor"
+              info=${UPGRADE_INFO.armor}
+              level=${s.upgrades.armor.level}
+              cost=${engine.getCost('upgrade', 'armor')}
+              gold=${s.gold}
+              onUpgrade=${handleEquipmentUpgrade}
+              state=${s}
+            />
 
-      ${guildHallUnlocked && html`
-        <div class="card">
-          <div class="card-title">Guild Hall Bonuses (Lv${s.buildings.guildHall.level})</div>
-          <div class="stats-grid">
-            <div class="stat-item">
-              <span class="stat-label">Formation Power</span>
-              <span class="stat-val">+${s.buildings.guildHall.level * 3}%</span>
-            </div>
-            <div class="stat-item">
-              <span class="stat-label">Upgrade Discount</span>
-              <span class="stat-val">-${s.buildings.guildHall.level * 2}%</span>
-            </div>
-            <div class="stat-item">
-              <span class="stat-label">Party Stats</span>
-              <span class="stat-val">+${s.buildings.guildHall.level}%</span>
-            </div>
-            <div class="stat-item">
-              <span class="stat-label">Rank Progress</span>
-              <span class="stat-val">+${s.buildings.guildHall.level * 5}%</span>
-            </div>
-          </div>
+            ${templeUnlocked && html`
+              <${TemplePanel}
+                gold=${s.gold}
+                faith=${s.faith}
+                templeLevel=${s.buildings.temple.level}
+                onConvert=${handleConvertFaith}
+              />
+              <${BlessingsPanel}
+                faith=${s.faith}
+                blessings=${s.blessings}
+                onActivate=${handleActivateBlessing}
+                templeLevel=${s.buildings.temple.level}
+                relics=${s.relics}
+              />
+              <${BlessingCombosPanel}
+                activeCombos=${s.activeBlessingCombos || []}
+              />
+              <${DevotionsPanel}
+                faith=${s.faith}
+                devotions=${s.devotions || {}}
+                guildHallLevel=${s.buildings.guildHall ? s.buildings.guildHall.level : 0}
+                onToggle=${handleToggleDevotion}
+              />
+              <${MeditationsPanel}
+                faith=${s.faith}
+                meditations=${s.meditations || {}}
+                templeLevel=${s.buildings.temple.level}
+                onToggle=${handleToggleMeditation}
+              />
+              <${RelicsPanel}
+                gems=${s.gems}
+                relics=${s.relics || {}}
+                templeLevel=${s.buildings.temple.level}
+                onPurchase=${handlePurchaseRelic}
+              />
+            `}
+          `}
+
+          ${activeTab === 'party' && html`
+            ${tavernUnlocked && html`
+              <${PartyPanel}
+                gold=${s.gold}
+                party=${s.party}
+                recruitCost=${recruitCost}
+                onRecruit=${handleRecruit}
+                maxPartySize=${engine.getMaxPartySize()}
+                tavernLevel=${s.buildings.tavern ? s.buildings.tavern.level : 0}
+                onDismiss=${handleDismiss}
+                onPromote=${handlePromote}
+                onSpecialize=${handleSpecialize}
+              />
+              ${guildHallUnlocked && html`
+                <${FormationEditor}
+                  party=${s.party}
+                  formation=${s.formation}
+                  onToggle=${handleToggleFormation}
+                  onSavePreset=${handleSavePreset}
+                  onLoadPreset=${handleLoadPreset}
+                  presets=${s.formationPresets}
+                />
+              `}
+            `}
+            ${!tavernUnlocked && html`
+              <div class="card" style=${{ textAlign: 'center', color: '#666', padding: '40px' }}>
+                Unlock the Tavern to recruit party members
+              </div>
+            `}
+          `}
+
+          ${activeTab === 'guild' && html`
+            ${guildHallUnlocked && html`
+              <div class="card">
+                <div class="card-title">Guild Hall Bonuses (Lv${s.buildings.guildHall.level})</div>
+                <div class="stats-grid">
+                  <div class="stat-item">
+                    <span class="stat-label">Formation Power</span>
+                    <span class="stat-val">+${s.buildings.guildHall.level * 3}%</span>
+                  </div>
+                  <div class="stat-item">
+                    <span class="stat-label">Upgrade Discount</span>
+                    <span class="stat-val">-${s.buildings.guildHall.level * 2}%</span>
+                  </div>
+                  <div class="stat-item">
+                    <span class="stat-label">Party Stats</span>
+                    <span class="stat-val">+${s.buildings.guildHall.level}%</span>
+                  </div>
+                  <div class="stat-item">
+                    <span class="stat-label">Rank Progress</span>
+                    <span class="stat-val">+${s.buildings.guildHall.level * 5}%</span>
+                  </div>
+                </div>
+              </div>
+              <${GuildRankPanel}
+                totalBossKills=${s.totalBossKills}
+                guildRank=${s.guildRank}
+                effectiveBossKills=${Math.floor(s.totalBossKills * (1 + (s.buildings.guildHall ? s.buildings.guildHall.level : 0) * 0.05))}
+              />
+              <${GuildUpgradesPanel}
+                gems=${s.gems}
+                guildUpgrades=${s.guildUpgrades}
+                onPurchase=${handleGuildUpgrade}
+                guildHallLevel=${s.buildings.guildHall ? s.buildings.guildHall.level : 0}
+              />
+              <${GuildMissionsPanel}
+                guildMissions=${s.guildMissions || { active: null, progress: {}, completed: 0, available: [] }}
+                gold=${s.gold}
+                onAccept=${handleAcceptMission}
+                onAbandon=${handleAbandonMission}
+                onRefresh=${handleRefreshMissions}
+                guildHallLevel=${s.buildings.guildHall ? s.buildings.guildHall.level : 0}
+              />
+            `}
+            ${!guildHallUnlocked && html`
+              <div class="card" style=${{ textAlign: 'center', color: '#666', padding: '40px' }}>
+                Unlock the Guild Hall to access guild features
+              </div>
+            `}
+          `}
+
+          ${activeTab === 'prestige' && html`
+            ${canPrestige && html`
+              <${PrestigePanel}
+                state=${s}
+                onAscend=${() => setShowPrestigeDialog(true)}
+              />
+            `}
+            ${showStarDust && html`
+              <${StarDustShop}
+                state=${s}
+                onPurchase=${handlePurchaseUpgrade}
+              />
+              <${PrestigeStats} state=${s} />
+            `}
+            <${SpeedIndicator} state=${s} />
+            ${!canPrestige && !showStarDust && html`
+              <div class="card" style=${{ textAlign: 'center', color: '#666', padding: '40px' }}>
+                Reach Floor ${CONFIG.prestige.unlockFloor} to unlock Prestige
+              </div>
+            `}
+          `}
+
+          ${activeTab === 'collection' && html`
+            <${SynergyCodex} synergiesDiscovered=${s.synergiesDiscovered} />
+            <${CollectionCodex}
+              itemCollection=${s.itemCollection || {}}
+              itemCollectionCount=${s.itemCollectionCount || 0}
+              essenceFromDuplicates=${s.essenceFromDuplicates || 0}
+            />
+            <${EssenceForgePanel}
+              essence=${s.essenceFromDuplicates || 0}
+              gems=${s.gems}
+              alchemistLevel=${s.buildings.alchemist ? s.buildings.alchemist.level : 0}
+              onReroll=${handleForgeReroll}
+              onTransmute=${handleForgeTransmute}
+              onEnhance=${handleForgeEnhance}
+            />
+          `}
+
+          ${activeTab === 'settings' && html`
+            <${SettingsPanel}
+              settings=${settings}
+              onToggleSound=${handleToggleSound}
+              onChangeVolume=${handleChangeVolume}
+              onChangeSpeed=${handleChangeSpeed}
+              onExport=${handleExport}
+              onImport=${handleImport}
+            />
+          `}
         </div>
-        <${FormationEditor}
-          party=${s.party}
-          formation=${s.formation}
-          onToggle=${handleToggleFormation}
-          onSavePreset=${handleSavePreset}
-          onLoadPreset=${handleLoadPreset}
-          presets=${s.formationPresets}
-        />
-        <${GuildRankPanel}
-          totalBossKills=${s.totalBossKills}
-          guildRank=${s.guildRank}
-          effectiveBossKills=${Math.floor(s.totalBossKills * (1 + (s.buildings.guildHall ? s.buildings.guildHall.level : 0) * 0.05))}
-        />
-        <${GuildUpgradesPanel}
-          gems=${s.gems}
-          guildUpgrades=${s.guildUpgrades}
-          onPurchase=${handleGuildUpgrade}
-          guildHallLevel=${s.buildings.guildHall ? s.buildings.guildHall.level : 0}
-        />
-        <${GuildMissionsPanel}
-          guildMissions=${s.guildMissions || { active: null, progress: {}, completed: 0, available: [] }}
-          gold=${s.gold}
-          onAccept=${handleAcceptMission}
-          onAbandon=${handleAbandonMission}
-          onRefresh=${handleRefreshMissions}
-          guildHallLevel=${s.buildings.guildHall ? s.buildings.guildHall.level : 0}
-        />
-      `}
-
-      ${showStarDust && html`
-        <${StarDustShop}
-          state=${s}
-          onPurchase=${handlePurchaseUpgrade}
-        />
-        <${PrestigeStats} state=${s} />
-      `}
-
-      <${SynergyCodex} synergiesDiscovered=${s.synergiesDiscovered} />
-
-      <${EssenceForgePanel}
-        essence=${s.essenceFromDuplicates || 0}
-        gems=${s.gems}
-        alchemistLevel=${s.buildings.alchemist ? s.buildings.alchemist.level : 0}
-        onReroll=${handleForgeReroll}
-        onTransmute=${handleForgeTransmute}
-        onEnhance=${handleForgeEnhance}
-      />
-
-      <${CollectionCodex}
-        itemCollection=${s.itemCollection || {}}
-        itemCollectionCount=${s.itemCollectionCount || 0}
-        essenceFromDuplicates=${s.essenceFromDuplicates || 0}
-      />
-
-      <${CombatLog} log=${combatLog} />
-      <${ControlBar}
-        onSave=${doSave}
-        onReset=${doReset}
-        lastSaveAgo=${lastSaveAgo}
-        onOpenSettings=${() => setShowSettings(true)}
-      />
+      </div>
     </div>
   `;
 }
