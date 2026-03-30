@@ -1,4 +1,4 @@
-const ITEM_CATALOG = [
+[
 {"id":0,"name":"Rusty Tab","rarity":"common","flavor":"Bears the marks of heavy use.","bonus":{"type":"hp","value":0.12}},
 {"id":1,"name":"Broken Button","rarity":"common","flavor":"Common as dirt.","bonus":{"type":"dmg","value":0.15}},
 {"id":2,"name":"Charred Ring","rarity":"common","flavor":"Well-used by many hands.","bonus":{"type":"crit","value":0.06}},
@@ -1000,10 +1000,3 @@ const ITEM_CATALOG = [
 {"id":998,"name":"The Infinite Dream","rarity":"mythic","flavor":"All paths lead to and from this point.","bonus":{"type":"regen","value":2.42}},
 {"id":999,"name":"Omega Crown","rarity":"mythic","flavor":"Reality fractures in its presence.","bonus":{"type":"xp","value":2.1}}
 ];
-
-// Pre-computed lookup by rarity
-const ITEMS_BY_RARITY = {};
-for (const item of ITEM_CATALOG) {
-  if (!ITEMS_BY_RARITY[item.rarity]) ITEMS_BY_RARITY[item.rarity] = [];
-  ITEMS_BY_RARITY[item.rarity].push(item);
-}
