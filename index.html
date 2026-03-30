@@ -259,6 +259,59 @@
   .toast-loot .toast-title { color: #ffd700; }
   .toast-potion .toast-title { color: #29b6f6; }
   .toast-achievement .toast-title { color: #ffa726; }
+  .toast-item-common { border-left-color: #9e9e9e; }
+  .toast-item-common .toast-title { color: #9e9e9e; }
+  .toast-item-uncommon { border-left-color: #ffffff; }
+  .toast-item-uncommon .toast-title { color: #ffffff; }
+  .toast-item-rare { border-left-color: #4caf50; }
+  .toast-item-rare .toast-title { color: #4caf50; }
+  .toast-item-epic { border-left-color: #2196f3; }
+  .toast-item-epic .toast-title { color: #2196f3; }
+  .toast-item-legendary { border-left-color: #9c27b0; }
+  .toast-item-legendary .toast-title { color: #9c27b0; }
+  .toast-item-mythic { border-left-color: #ffd700; }
+  .toast-item-mythic .toast-title { color: #ffd700; }
+
+  /* Collection codex */
+  .rarity-common { color: #9e9e9e; }
+  .rarity-uncommon { color: #ffffff; }
+  .rarity-rare { color: #4caf50; }
+  .rarity-epic { color: #2196f3; }
+  .rarity-legendary { color: #9c27b0; }
+  .rarity-mythic { color: #ffd700; }
+  .collection-rarity-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 4px 0;
+    font-size: 0.8rem;
+    cursor: pointer;
+  }
+  .collection-rarity-row:hover { background: #0f3460; border-radius: 4px; }
+  .collection-item {
+    padding: 3px 8px;
+    font-size: 0.75rem;
+    border-left: 2px solid #333;
+    margin-left: 8px;
+  }
+  .collection-item-found { border-left-color: #4fc3f7; }
+  .collection-item-hidden { color: #555; }
+  .collection-progress-bar {
+    width: 80px;
+    height: 6px;
+    background: #1a1a2e;
+    border-radius: 3px;
+    overflow: hidden;
+    display: inline-block;
+    vertical-align: middle;
+    margin-left: 6px;
+  }
+  .collection-progress-fill {
+    height: 100%;
+    border-radius: 3px;
+  }
+  .essence-value { color: #e1bee7; }
+
   @keyframes toast-in {
     from { transform: translateX(100%); opacity: 0; }
     to { transform: translateX(0); opacity: 1; }
@@ -1072,6 +1125,10 @@ class GameEngine {
       runStartFloor: 1,
       bestMaxFloor: 0,
 
+      itemCollection: {},
+      itemCollectionCount: 0,
+      essenceFromDuplicates: 0,
+
       formation: { front: [], back: [] },
       guildRank: 0,
       guildUpgrades: {
@@ -1149,7 +1206,8 @@ class GameEngine {
       * starDustBonus
       * rankGoldBonus
       * moraleBonus
-      * scoutBonus;
+      * scoutBonus
+      * (1 + this._getCollectionBonuses().gold / 100);
   }
 
   _calculatePlayerStats() {
@@ -1282,6 +1340,13 @@ class GameEngine {
     const guildRank = this.state.guildRank || 0;
     if (guildRank >= 3) totalCritChance += 0.10;
 
+    // collection bonuses
+    const collB = this._getCollectionBonuses();
+    totalHP *= (1 + collB.hp / 100);
+    totalDmg *= (1 + collB.dmg / 100);
+    totalCritChance += collB.crit;
+    regenPerSec += collB.regen;
+
     // potion effects
     if (this.state.potionEffects && this.state.potionEffects.dmgBoostTimer > 0) {
       totalDmg *= 1.5;
@@ -1405,6 +1470,9 @@ class GameEngine {
 
     // award party XP
     result.levelUps = this._awardPartyXP(floor);
+
+    // roll for item drop
+    result.itemDrop = this._rollItemDrop(floor, combat.isBoss);
 
     // advance room
     this.state.dungeon.currentRoom++;
@@ -1675,6 +1743,9 @@ class GameEngine {
     const keepFormationPresets = JSON.parse(JSON.stringify(this.state.formationPresets));
     const keepTotalBossKills = this.state.totalBossKills;
     const keepRelics = this.state.relics ? JSON.parse(JSON.stringify(this.state.relics)) : { holySymbol: 0, prayerBeads: 0, divineCharm: 0, sacredTome: 0 };
+    const keepItemCollection = this.state.itemCollection ? JSON.parse(JSON.stringify(this.state.itemCollection)) : {};
+    const keepItemCollectionCount = this.state.itemCollectionCount || 0;
+    const keepEssence = this.state.essenceFromDuplicates || 0;
 
     this._initState();
     this.state.starDust = keepStarDust;
@@ -1690,6 +1761,9 @@ class GameEngine {
     this.state.formationPresets = keepFormationPresets;
     this.state.totalBossKills = keepTotalBossKills;
     this.state.relics = keepRelics;
+    this.state.itemCollection = keepItemCollection;
+    this.state.itemCollectionCount = keepItemCollectionCount;
+    this.state.essenceFromDuplicates = keepEssence;
 
     // apply permanent upgrades
     const pu = this.state.permanentUpgrades;
@@ -1897,6 +1971,81 @@ class GameEngine {
     }
 
     return discovered;
+  }
+
+  _getCollectionBonuses() {
+    if (this._collBonusCache && this._collBonusCacheCount === this.state.itemCollectionCount) {
+      return this._collBonusCache;
+    }
+    const b = { hp: 0, dmg: 0, crit: 0, gold: 0, magicFind: 0, regen: 0, xp: 0, roomSpeed: 0 };
+    for (const idStr of Object.keys(this.state.itemCollection)) {
+      const item = typeof ITEM_CATALOG !== 'undefined' ? ITEM_CATALOG[parseInt(idStr)] : null;
+      if (item) b[item.bonus.type] += item.bonus.value;
+    }
+    // Milestone bonuses
+    const count = this.state.itemCollectionCount;
+    let allBonus = 0;
+    let mfBonus = 0;
+    if (count >= 1000) { allBonus += 25; mfBonus += 25; }
+    else if (count >= 750) { allBonus += 15; mfBonus += 10; }
+    else if (count >= 500) { allBonus += 10; mfBonus += 5; }
+    else if (count >= 250) { allBonus += 5; }
+    else if (count >= 100) { allBonus += 2; }
+    else if (count >= 50) { allBonus += 1; }
+    if (allBonus > 0) {
+      b.hp += allBonus; b.dmg += allBonus; b.crit += allBonus * 0.01;
+      b.gold += allBonus; b.regen += allBonus * 0.1;
+    }
+    b.magicFind += mfBonus;
+    this._collBonusCache = b;
+    this._collBonusCacheCount = this.state.itemCollectionCount;
+    return b;
+  }
+
+  getMagicFind() {
+    let raw = 0;
+    raw += (this.state.guildUpgrades ? this.state.guildUpgrades.lootLuck * 5 : 0);
+    raw += (this.state.buildings.alchemist ? this.state.buildings.alchemist.level * 0.5 : 0);
+    raw += this._getCollectionBonuses().magicFind;
+    for (const m of this.state.party) {
+      if (m.classType === 'rogue' && m.specialization === 'b') raw += 15;
+    }
+    if (this.state.synergiesDiscovered && this.state.synergiesDiscovered.prosperousVillage) raw += 10;
+    const softCap = 100;
+    const effective = raw / (1 + raw / softCap);
+    return { raw, effective };
+  }
+
+  _rollItemDrop(floor, isBoss) {
+    if (typeof ITEMS_BY_RARITY === 'undefined') return null;
+    const mf = this.getMagicFind().effective;
+    let dropChance = isBoss ? 0.25 : 0.03;
+    dropChance *= (1 + mf / 100);
+    if (this.rng.next() >= dropChance) return null;
+    const rarityRoll = this.rng.next() * 100;
+    const floorBonus = Math.min(floor * 0.3, 15);
+    const bossBonus = isBoss ? 15 : 0;
+    const mfRarityBonus = mf * 0.1;
+    const adj = rarityRoll + floorBonus + bossBonus + mfRarityBonus;
+    let rarity;
+    if (adj >= 99.5) rarity = 'mythic';
+    else if (adj >= 96) rarity = 'legendary';
+    else if (adj >= 89) rarity = 'epic';
+    else if (adj >= 75) rarity = 'rare';
+    else if (adj >= 50) rarity = 'uncommon';
+    else rarity = 'common';
+    const candidates = ITEMS_BY_RARITY[rarity];
+    if (!candidates || candidates.length === 0) return null;
+    const item = candidates[Math.floor(this.rng.next() * candidates.length)];
+    const isDuplicate = !!this.state.itemCollection[item.id];
+    if (!isDuplicate) {
+      this.state.itemCollection[item.id] = true;
+      this.state.itemCollectionCount++;
+    } else {
+      const essenceByRarity = { common: 1, uncommon: 2, rare: 5, epic: 10, legendary: 25, mythic: 100 };
+      this.state.essenceFromDuplicates += (essenceByRarity[rarity] || 1);
+    }
+    return { item, isDuplicate };
   }
 
   getGuildHallBonuses() {
@@ -2263,7 +2412,7 @@ function formatDuration(seconds) {
 // ============================================================
 
 const SAVE_KEY = 'dungster-save';
-const SAVE_VERSION = 5;
+const SAVE_VERSION = 6;
 
 function saveGame(engine) {
   const save = {
@@ -2321,6 +2470,13 @@ function migrateSave(save) {
     if (!s.devotions) s.devotions = { holyFortitude: false, divineHaste: false, sacredWealth: false };
     if (!s.relics) s.relics = { holySymbol: 0, prayerBeads: 0, divineCharm: 0, sacredTome: 0 };
     save.version = 5;
+  }
+  if (save.version === 5) {
+    const s = save.state;
+    if (!s.itemCollection) s.itemCollection = {};
+    if (!s.itemCollectionCount) s.itemCollectionCount = 0;
+    if (!s.essenceFromDuplicates) s.essenceFromDuplicates = 0;
+    save.version = 6;
   }
   return save;
 }
@@ -2518,6 +2674,1017 @@ const RELIC_INFO = {
   divineCharm: { name: 'Divine Charm', desc: '+1 blessing tier cap per level', maxLevel: 2, costs: [15, 40] },
   sacredTome: { name: 'Sacred Tome', desc: '+10% blessing effects per level', maxLevel: 3, costs: [12, 30, 70] },
 };
+
+const ITEM_CATALOG = [
+{"id":0,"name":"Rusty Tab","rarity":"common","flavor":"Bears the marks of heavy use.","bonus":{"type":"hp","value":0.12}},
+{"id":1,"name":"Broken Button","rarity":"common","flavor":"Common as dirt.","bonus":{"type":"dmg","value":0.15}},
+{"id":2,"name":"Charred Ring","rarity":"common","flavor":"Well-used by many hands.","bonus":{"type":"crit","value":0.06}},
+{"id":3,"name":"Stained Mirror","rarity":"common","flavor":"Bears the marks of heavy use.","bonus":{"type":"gold","value":0.07}},
+{"id":4,"name":"Faded Hook","rarity":"common","flavor":"Well-used by many hands.","bonus":{"type":"magicFind","value":0.06}},
+{"id":5,"name":"Charred Spindle","rarity":"common","flavor":"Worn smooth by countless hands.","bonus":{"type":"regen","value":0.12}},
+{"id":6,"name":"Charred Jar","rarity":"common","flavor":"The sort of thing nobody remembers.","bonus":{"type":"xp","value":0.14}},
+{"id":7,"name":"Muddy Mirror","rarity":"common","flavor":"It has seen better days.","bonus":{"type":"roomSpeed","value":0.07}},
+{"id":8,"name":"Rusty Cog","rarity":"common","flavor":"Thoroughly broken in over time.","bonus":{"type":"hp","value":0.14}},
+{"id":9,"name":"Tarnished Leaf","rarity":"common","flavor":"Weathered but still functional.","bonus":{"type":"dmg","value":0.11}},
+{"id":10,"name":"Broken Arrow","rarity":"common","flavor":"Shows signs of long wear.","bonus":{"type":"crit","value":0.09}},
+{"id":11,"name":"Broken Coin","rarity":"common","flavor":"Practical if utterly unremarkable.","bonus":{"type":"gold","value":0.1}},
+{"id":12,"name":"Muddy Spring","rarity":"common","flavor":"It has seen better days.","bonus":{"type":"magicFind","value":0.07}},
+{"id":13,"name":"Crumpled Key","rarity":"common","flavor":"An essential item for any journey.","bonus":{"type":"regen","value":0.06}},
+{"id":14,"name":"Stale Pod","rarity":"common","flavor":"Ordinary in every way.","bonus":{"type":"xp","value":0.07}},
+{"id":15,"name":"Crumpled Button","rarity":"common","flavor":"Weathered but still functional.","bonus":{"type":"roomSpeed","value":0.12}},
+{"id":16,"name":"Stale Horn","rarity":"common","flavor":"Well-used by many hands.","bonus":{"type":"hp","value":0.07}},
+{"id":17,"name":"Old Boot","rarity":"common","flavor":"Practical if utterly unremarkable.","bonus":{"type":"dmg","value":0.05}},
+{"id":18,"name":"Twisted Bucket","rarity":"common","flavor":"Common as dirt.","bonus":{"type":"crit","value":0.07}},
+{"id":19,"name":"Charred Cup","rarity":"common","flavor":"Weathered but still functional.","bonus":{"type":"gold","value":0.15}},
+{"id":20,"name":"Frayed Arrow","rarity":"common","flavor":"Serviceable and forgettable.","bonus":{"type":"magicFind","value":0.12}},
+{"id":21,"name":"Muddy Cork","rarity":"common","flavor":"Common as dirt.","bonus":{"type":"regen","value":0.14}},
+{"id":22,"name":"Crumpled Hook","rarity":"common","flavor":"Well-used by many hands.","bonus":{"type":"xp","value":0.13}},
+{"id":23,"name":"Dented Rod","rarity":"common","flavor":"Common as dirt.","bonus":{"type":"roomSpeed","value":0.13}},
+{"id":24,"name":"Dusty Brick","rarity":"common","flavor":"The sort of thing nobody remembers.","bonus":{"type":"hp","value":0.08}},
+{"id":25,"name":"Tarnished Page","rarity":"common","flavor":"Common as dirt.","bonus":{"type":"dmg","value":0.06}},
+{"id":26,"name":"Muddy Nail","rarity":"common","flavor":"Weathered but still functional.","bonus":{"type":"crit","value":0.12}},
+{"id":27,"name":"Muddy Orb","rarity":"common","flavor":"The sort of thing nobody remembers.","bonus":{"type":"gold","value":0.06}},
+{"id":28,"name":"Dusty Thimble","rarity":"common","flavor":"Weathered but still functional.","bonus":{"type":"magicFind","value":0.07}},
+{"id":29,"name":"Scratched Orb","rarity":"common","flavor":"Common as dirt.","bonus":{"type":"regen","value":0.05}},
+{"id":30,"name":"Old Patch","rarity":"common","flavor":"The sort of thing nobody remembers.","bonus":{"type":"xp","value":0.06}},
+{"id":31,"name":"Dull Helm","rarity":"common","flavor":"Worn smooth by countless hands.","bonus":{"type":"roomSpeed","value":0.09}},
+{"id":32,"name":"Tarnished Spring","rarity":"common","flavor":"Weathered but still functional.","bonus":{"type":"hp","value":0.08}},
+{"id":33,"name":"Dusty Disk","rarity":"common","flavor":"Nothing special but it works.","bonus":{"type":"dmg","value":0.07}},
+{"id":34,"name":"Crumpled Button","rarity":"common","flavor":"Common as dirt.","bonus":{"type":"crit","value":0.12}},
+{"id":35,"name":"Frayed Rope","rarity":"common","flavor":"Bears the marks of heavy use.","bonus":{"type":"gold","value":0.09}},
+{"id":36,"name":"Dusty Scroll","rarity":"common","flavor":"A humble relic of daily life.","bonus":{"type":"magicFind","value":0.15}},
+{"id":37,"name":"Tarnished Tab","rarity":"common","flavor":"Weathered but still functional.","bonus":{"type":"regen","value":0.1}},
+{"id":38,"name":"Dusty Shard","rarity":"common","flavor":"The sort of thing nobody remembers.","bonus":{"type":"xp","value":0.09}},
+{"id":39,"name":"Chipped Brick","rarity":"common","flavor":"A humble relic of daily life.","bonus":{"type":"roomSpeed","value":0.06}},
+{"id":40,"name":"Stale Nail","rarity":"common","flavor":"Ordinary in every way.","bonus":{"type":"hp","value":0.09}},
+{"id":41,"name":"Faded Belt","rarity":"common","flavor":"An essential item for any journey.","bonus":{"type":"dmg","value":0.14}},
+{"id":42,"name":"Frayed Bead","rarity":"common","flavor":"Practical if utterly unremarkable.","bonus":{"type":"crit","value":0.1}},
+{"id":43,"name":"Tangled Helm","rarity":"common","flavor":"Weathered but still functional.","bonus":{"type":"gold","value":0.15}},
+{"id":44,"name":"Twisted Knob","rarity":"common","flavor":"Worn smooth by countless hands.","bonus":{"type":"magicFind","value":0.14}},
+{"id":45,"name":"Scratched Cog","rarity":"common","flavor":"Worn smooth by countless hands.","bonus":{"type":"regen","value":0.15}},
+{"id":46,"name":"Broken Cloth","rarity":"common","flavor":"Practical if utterly unremarkable.","bonus":{"type":"xp","value":0.1}},
+{"id":47,"name":"Loose Comb","rarity":"common","flavor":"Bears the marks of heavy use.","bonus":{"type":"roomSpeed","value":0.13}},
+{"id":48,"name":"Cracked Spring","rarity":"common","flavor":"The sort of thing nobody remembers.","bonus":{"type":"hp","value":0.12}},
+{"id":49,"name":"Crooked Stake","rarity":"common","flavor":"Shows signs of long wear.","bonus":{"type":"dmg","value":0.1}},
+{"id":50,"name":"Crooked Bolt","rarity":"common","flavor":"Worn smooth by countless hands.","bonus":{"type":"crit","value":0.1}},
+{"id":51,"name":"Dented Comb","rarity":"common","flavor":"Shows signs of long wear.","bonus":{"type":"gold","value":0.11}},
+{"id":52,"name":"Chipped Shard","rarity":"common","flavor":"Well-used by many hands.","bonus":{"type":"magicFind","value":0.07}},
+{"id":53,"name":"Loose Page","rarity":"common","flavor":"It has seen better days.","bonus":{"type":"regen","value":0.1}},
+{"id":54,"name":"Twisted Knob","rarity":"common","flavor":"Well-used by many hands.","bonus":{"type":"xp","value":0.07}},
+{"id":55,"name":"Cracked Coin","rarity":"common","flavor":"Thoroughly broken in over time.","bonus":{"type":"roomSpeed","value":0.1}},
+{"id":56,"name":"Crumpled Patch","rarity":"common","flavor":"Shows signs of long wear.","bonus":{"type":"hp","value":0.05}},
+{"id":57,"name":"Broken Bolt","rarity":"common","flavor":"Weathered but still functional.","bonus":{"type":"dmg","value":0.09}},
+{"id":58,"name":"Tangled Spindle","rarity":"common","flavor":"Ordinary in every way.","bonus":{"type":"crit","value":0.14}},
+{"id":59,"name":"Bent Sack","rarity":"common","flavor":"Shows signs of long wear.","bonus":{"type":"gold","value":0.08}},
+{"id":60,"name":"Rusty Tile","rarity":"common","flavor":"Serviceable and forgettable.","bonus":{"type":"magicFind","value":0.11}},
+{"id":61,"name":"Chipped Card","rarity":"common","flavor":"The sort of thing nobody remembers.","bonus":{"type":"regen","value":0.15}},
+{"id":62,"name":"Loose Shell","rarity":"common","flavor":"It has seen better days.","bonus":{"type":"xp","value":0.05}},
+{"id":63,"name":"Loose Key","rarity":"common","flavor":"Ordinary in every way.","bonus":{"type":"roomSpeed","value":0.09}},
+{"id":64,"name":"Blunt Stake","rarity":"common","flavor":"Worn smooth by countless hands.","bonus":{"type":"hp","value":0.11}},
+{"id":65,"name":"Frayed Helm","rarity":"common","flavor":"The sort of thing nobody remembers.","bonus":{"type":"dmg","value":0.15}},
+{"id":66,"name":"Worn Cork","rarity":"common","flavor":"An essential item for any journey.","bonus":{"type":"crit","value":0.15}},
+{"id":67,"name":"Stale Spring","rarity":"common","flavor":"Thoroughly broken in over time.","bonus":{"type":"gold","value":0.15}},
+{"id":68,"name":"Broken Wire","rarity":"common","flavor":"Serviceable and forgettable.","bonus":{"type":"magicFind","value":0.06}},
+{"id":69,"name":"Twisted Gem","rarity":"common","flavor":"Well-used by many hands.","bonus":{"type":"regen","value":0.12}},
+{"id":70,"name":"Dull Clasp","rarity":"common","flavor":"Nothing special but it works.","bonus":{"type":"xp","value":0.06}},
+{"id":71,"name":"Soggy Ribbon","rarity":"common","flavor":"A humble relic of daily life.","bonus":{"type":"roomSpeed","value":0.12}},
+{"id":72,"name":"Soggy Cork","rarity":"common","flavor":"Shows signs of long wear.","bonus":{"type":"hp","value":0.13}},
+{"id":73,"name":"Loose Helm","rarity":"common","flavor":"Nothing special but it works.","bonus":{"type":"dmg","value":0.13}},
+{"id":74,"name":"Cracked Latch","rarity":"common","flavor":"Weathered but still functional.","bonus":{"type":"crit","value":0.07}},
+{"id":75,"name":"Soggy Disk","rarity":"common","flavor":"Shows signs of long wear.","bonus":{"type":"gold","value":0.06}},
+{"id":76,"name":"Broken Rope","rarity":"common","flavor":"Weathered but still functional.","bonus":{"type":"magicFind","value":0.1}},
+{"id":77,"name":"Broken Orb","rarity":"common","flavor":"Worn smooth by countless hands.","bonus":{"type":"regen","value":0.05}},
+{"id":78,"name":"Soggy Knot","rarity":"common","flavor":"Common as dirt.","bonus":{"type":"xp","value":0.13}},
+{"id":79,"name":"Rusty Lace","rarity":"common","flavor":"Worn smooth by countless hands.","bonus":{"type":"roomSpeed","value":0.09}},
+{"id":80,"name":"Dull Shard","rarity":"common","flavor":"Nothing special but it works.","bonus":{"type":"hp","value":0.05}},
+{"id":81,"name":"Scratched Button","rarity":"common","flavor":"A humble relic of daily life.","bonus":{"type":"dmg","value":0.06}},
+{"id":82,"name":"Dented Boot","rarity":"common","flavor":"Ordinary in every way.","bonus":{"type":"crit","value":0.14}},
+{"id":83,"name":"Loose Leaf","rarity":"common","flavor":"Nothing special but it works.","bonus":{"type":"gold","value":0.15}},
+{"id":84,"name":"Dented Board","rarity":"common","flavor":"Shows signs of long wear.","bonus":{"type":"magicFind","value":0.1}},
+{"id":85,"name":"Cracked Thimble","rarity":"common","flavor":"Shows signs of long wear.","bonus":{"type":"regen","value":0.11}},
+{"id":86,"name":"Soggy Knob","rarity":"common","flavor":"Common as dirt.","bonus":{"type":"xp","value":0.08}},
+{"id":87,"name":"Loose Spring","rarity":"common","flavor":"Thoroughly broken in over time.","bonus":{"type":"roomSpeed","value":0.12}},
+{"id":88,"name":"Tangled Cork","rarity":"common","flavor":"Nothing special but it works.","bonus":{"type":"hp","value":0.09}},
+{"id":89,"name":"Dull Cork","rarity":"common","flavor":"An essential item for any journey.","bonus":{"type":"dmg","value":0.13}},
+{"id":90,"name":"Old Disk","rarity":"common","flavor":"It has seen better days.","bonus":{"type":"crit","value":0.1}},
+{"id":91,"name":"Crooked Key","rarity":"common","flavor":"Thoroughly broken in over time.","bonus":{"type":"gold","value":0.07}},
+{"id":92,"name":"Broken Mirror","rarity":"common","flavor":"Practical if utterly unremarkable.","bonus":{"type":"magicFind","value":0.06}},
+{"id":93,"name":"Dusty Gem","rarity":"common","flavor":"A humble relic of daily life.","bonus":{"type":"regen","value":0.13}},
+{"id":94,"name":"Dented Spring","rarity":"common","flavor":"Ordinary in every way.","bonus":{"type":"xp","value":0.1}},
+{"id":95,"name":"Blunt Paper","rarity":"common","flavor":"Shows signs of long wear.","bonus":{"type":"roomSpeed","value":0.12}},
+{"id":96,"name":"Faded Stone","rarity":"common","flavor":"Weathered but still functional.","bonus":{"type":"hp","value":0.13}},
+{"id":97,"name":"Tangled Orb","rarity":"common","flavor":"Weathered but still functional.","bonus":{"type":"dmg","value":0.14}},
+{"id":98,"name":"Chipped Arrow","rarity":"common","flavor":"Thoroughly broken in over time.","bonus":{"type":"crit","value":0.11}},
+{"id":99,"name":"Old Spindle","rarity":"common","flavor":"It has seen better days.","bonus":{"type":"gold","value":0.09}},
+{"id":100,"name":"Cracked Hook","rarity":"common","flavor":"Thoroughly broken in over time.","bonus":{"type":"magicFind","value":0.12}},
+{"id":101,"name":"Twisted Dice","rarity":"common","flavor":"Shows signs of long wear.","bonus":{"type":"regen","value":0.08}},
+{"id":102,"name":"Old Bowl","rarity":"common","flavor":"Weathered but still functional.","bonus":{"type":"xp","value":0.09}},
+{"id":103,"name":"Stained Twig","rarity":"common","flavor":"Nothing special but it works.","bonus":{"type":"roomSpeed","value":0.08}},
+{"id":104,"name":"Crumpled Sack","rarity":"common","flavor":"Common as dirt.","bonus":{"type":"hp","value":0.09}},
+{"id":105,"name":"Dull Pin","rarity":"common","flavor":"Well-used by many hands.","bonus":{"type":"dmg","value":0.07}},
+{"id":106,"name":"Dented Wire","rarity":"common","flavor":"It has seen better days.","bonus":{"type":"crit","value":0.05}},
+{"id":107,"name":"Cracked Arrow","rarity":"common","flavor":"Serviceable and forgettable.","bonus":{"type":"gold","value":0.11}},
+{"id":108,"name":"Stale Mirror","rarity":"common","flavor":"Worn smooth by countless hands.","bonus":{"type":"magicFind","value":0.13}},
+{"id":109,"name":"Crumpled Bead","rarity":"common","flavor":"Ordinary in every way.","bonus":{"type":"regen","value":0.14}},
+{"id":110,"name":"Faded Cloth","rarity":"common","flavor":"Common as dirt.","bonus":{"type":"xp","value":0.1}},
+{"id":111,"name":"Loose Comb","rarity":"common","flavor":"Serviceable and forgettable.","bonus":{"type":"roomSpeed","value":0.14}},
+{"id":112,"name":"Dented Lace","rarity":"common","flavor":"Nothing special but it works.","bonus":{"type":"hp","value":0.1}},
+{"id":113,"name":"Cracked Pin","rarity":"common","flavor":"Bears the marks of heavy use.","bonus":{"type":"dmg","value":0.15}},
+{"id":114,"name":"Stained Card","rarity":"common","flavor":"Well-used by many hands.","bonus":{"type":"crit","value":0.11}},
+{"id":115,"name":"Dull Pod","rarity":"common","flavor":"An essential item for any journey.","bonus":{"type":"gold","value":0.08}},
+{"id":116,"name":"Faded Seal","rarity":"common","flavor":"An essential item for any journey.","bonus":{"type":"magicFind","value":0.06}},
+{"id":117,"name":"Stained Helm","rarity":"common","flavor":"An essential item for any journey.","bonus":{"type":"regen","value":0.13}},
+{"id":118,"name":"Soggy Shard","rarity":"common","flavor":"Practical if utterly unremarkable.","bonus":{"type":"xp","value":0.07}},
+{"id":119,"name":"Muddy Belt","rarity":"common","flavor":"Worn smooth by countless hands.","bonus":{"type":"roomSpeed","value":0.13}},
+{"id":120,"name":"Faded Card","rarity":"common","flavor":"Weathered but still functional.","bonus":{"type":"hp","value":0.07}},
+{"id":121,"name":"Dented Hook","rarity":"common","flavor":"Common as dirt.","bonus":{"type":"dmg","value":0.07}},
+{"id":122,"name":"Worn Wire","rarity":"common","flavor":"Common as dirt.","bonus":{"type":"crit","value":0.15}},
+{"id":123,"name":"Cracked Edge","rarity":"common","flavor":"Common as dirt.","bonus":{"type":"gold","value":0.13}},
+{"id":124,"name":"Scratched Wire","rarity":"common","flavor":"The sort of thing nobody remembers.","bonus":{"type":"magicFind","value":0.11}},
+{"id":125,"name":"Stained Cap","rarity":"common","flavor":"Well-used by many hands.","bonus":{"type":"regen","value":0.09}},
+{"id":126,"name":"Stale Mark","rarity":"common","flavor":"A humble relic of daily life.","bonus":{"type":"xp","value":0.08}},
+{"id":127,"name":"Rusty Helm","rarity":"common","flavor":"Well-used by many hands.","bonus":{"type":"roomSpeed","value":0.07}},
+{"id":128,"name":"Chipped Blade","rarity":"common","flavor":"Thoroughly broken in over time.","bonus":{"type":"hp","value":0.09}},
+{"id":129,"name":"Crooked Hook","rarity":"common","flavor":"Bears the marks of heavy use.","bonus":{"type":"dmg","value":0.14}},
+{"id":130,"name":"Charred Helm","rarity":"common","flavor":"Thoroughly broken in over time.","bonus":{"type":"crit","value":0.09}},
+{"id":131,"name":"Tarnished Cloth","rarity":"common","flavor":"Well-used by many hands.","bonus":{"type":"gold","value":0.11}},
+{"id":132,"name":"Dented Paper","rarity":"common","flavor":"Practical if utterly unremarkable.","bonus":{"type":"magicFind","value":0.11}},
+{"id":133,"name":"Blunt Tile","rarity":"common","flavor":"A humble relic of daily life.","bonus":{"type":"regen","value":0.1}},
+{"id":134,"name":"Crooked Stick","rarity":"common","flavor":"A humble relic of daily life.","bonus":{"type":"xp","value":0.06}},
+{"id":135,"name":"Dented Ribbon","rarity":"common","flavor":"Common as dirt.","bonus":{"type":"roomSpeed","value":0.08}},
+{"id":136,"name":"Old Horn","rarity":"common","flavor":"Bears the marks of heavy use.","bonus":{"type":"hp","value":0.15}},
+{"id":137,"name":"Twisted Spindle","rarity":"common","flavor":"Weathered but still functional.","bonus":{"type":"dmg","value":0.06}},
+{"id":138,"name":"Chipped Rag","rarity":"common","flavor":"Bears the marks of heavy use.","bonus":{"type":"crit","value":0.09}},
+{"id":139,"name":"Blunt Cup","rarity":"common","flavor":"Worn smooth by countless hands.","bonus":{"type":"gold","value":0.14}},
+{"id":140,"name":"Loose Pod","rarity":"common","flavor":"Practical if utterly unremarkable.","bonus":{"type":"magicFind","value":0.13}},
+{"id":141,"name":"Stale Boot","rarity":"common","flavor":"Practical if utterly unremarkable.","bonus":{"type":"regen","value":0.12}},
+{"id":142,"name":"Worn Rag","rarity":"common","flavor":"Serviceable and forgettable.","bonus":{"type":"xp","value":0.07}},
+{"id":143,"name":"Bent Blade","rarity":"common","flavor":"Nothing special but it works.","bonus":{"type":"roomSpeed","value":0.09}},
+{"id":144,"name":"Frayed Thimble","rarity":"common","flavor":"Practical if utterly unremarkable.","bonus":{"type":"hp","value":0.11}},
+{"id":145,"name":"Faded Gem","rarity":"common","flavor":"Well-used by many hands.","bonus":{"type":"dmg","value":0.14}},
+{"id":146,"name":"Muddy Edge","rarity":"common","flavor":"Thoroughly broken in over time.","bonus":{"type":"crit","value":0.09}},
+{"id":147,"name":"Faded Mirror","rarity":"common","flavor":"Ordinary in every way.","bonus":{"type":"gold","value":0.12}},
+{"id":148,"name":"Dusty Thimble","rarity":"common","flavor":"It has seen better days.","bonus":{"type":"magicFind","value":0.12}},
+{"id":149,"name":"Loose Root","rarity":"common","flavor":"Ordinary in every way.","bonus":{"type":"regen","value":0.12}},
+{"id":150,"name":"Stained Sack","rarity":"common","flavor":"Bears the marks of heavy use.","bonus":{"type":"xp","value":0.09}},
+{"id":151,"name":"Tarnished Helm","rarity":"common","flavor":"Bears the marks of heavy use.","bonus":{"type":"roomSpeed","value":0.05}},
+{"id":152,"name":"Tarnished Sack","rarity":"common","flavor":"A humble relic of daily life.","bonus":{"type":"hp","value":0.09}},
+{"id":153,"name":"Frayed Cog","rarity":"common","flavor":"Serviceable and forgettable.","bonus":{"type":"dmg","value":0.14}},
+{"id":154,"name":"Stale Leaf","rarity":"common","flavor":"A humble relic of daily life.","bonus":{"type":"crit","value":0.08}},
+{"id":155,"name":"Faded Coin","rarity":"common","flavor":"The sort of thing nobody remembers.","bonus":{"type":"gold","value":0.12}},
+{"id":156,"name":"Crumpled Spring","rarity":"common","flavor":"Well-used by many hands.","bonus":{"type":"magicFind","value":0.11}},
+{"id":157,"name":"Tarnished Root","rarity":"common","flavor":"Ordinary in every way.","bonus":{"type":"regen","value":0.12}},
+{"id":158,"name":"Worn Token","rarity":"common","flavor":"Shows signs of long wear.","bonus":{"type":"xp","value":0.1}},
+{"id":159,"name":"Dented Cork","rarity":"common","flavor":"Bears the marks of heavy use.","bonus":{"type":"roomSpeed","value":0.06}},
+{"id":160,"name":"Stained Belt","rarity":"common","flavor":"Practical if utterly unremarkable.","bonus":{"type":"hp","value":0.12}},
+{"id":161,"name":"Rusty Ring","rarity":"common","flavor":"It has seen better days.","bonus":{"type":"dmg","value":0.12}},
+{"id":162,"name":"Scratched Pod","rarity":"common","flavor":"Common as dirt.","bonus":{"type":"crit","value":0.1}},
+{"id":163,"name":"Dented Cork","rarity":"common","flavor":"It has seen better days.","bonus":{"type":"gold","value":0.11}},
+{"id":164,"name":"Frayed Orb","rarity":"common","flavor":"An essential item for any journey.","bonus":{"type":"magicFind","value":0.11}},
+{"id":165,"name":"Scratched Spring","rarity":"common","flavor":"Weathered but still functional.","bonus":{"type":"regen","value":0.15}},
+{"id":166,"name":"Crooked Pin","rarity":"common","flavor":"Common as dirt.","bonus":{"type":"xp","value":0.07}},
+{"id":167,"name":"Frayed Flint","rarity":"common","flavor":"Nothing special but it works.","bonus":{"type":"roomSpeed","value":0.12}},
+{"id":168,"name":"Crumpled Cap","rarity":"common","flavor":"Worn smooth by countless hands.","bonus":{"type":"hp","value":0.05}},
+{"id":169,"name":"Rusty Bowl","rarity":"common","flavor":"Bears the marks of heavy use.","bonus":{"type":"dmg","value":0.15}},
+{"id":170,"name":"Frayed Belt","rarity":"common","flavor":"Worn smooth by countless hands.","bonus":{"type":"crit","value":0.05}},
+{"id":171,"name":"Soggy Flint","rarity":"common","flavor":"Nothing special but it works.","bonus":{"type":"gold","value":0.11}},
+{"id":172,"name":"Stale Helm","rarity":"common","flavor":"Thoroughly broken in over time.","bonus":{"type":"magicFind","value":0.11}},
+{"id":173,"name":"Crumpled Rope","rarity":"common","flavor":"Nothing special but it works.","bonus":{"type":"regen","value":0.1}},
+{"id":174,"name":"Chipped Bowl","rarity":"common","flavor":"It has seen better days.","bonus":{"type":"xp","value":0.06}},
+{"id":175,"name":"Blunt Coin","rarity":"common","flavor":"It has seen better days.","bonus":{"type":"roomSpeed","value":0.13}},
+{"id":176,"name":"Dented Patch","rarity":"common","flavor":"Worn smooth by countless hands.","bonus":{"type":"hp","value":0.09}},
+{"id":177,"name":"Scratched Spring","rarity":"common","flavor":"Serviceable and forgettable.","bonus":{"type":"dmg","value":0.07}},
+{"id":178,"name":"Muddy Clasp","rarity":"common","flavor":"Common as dirt.","bonus":{"type":"crit","value":0.08}},
+{"id":179,"name":"Worn Stone","rarity":"common","flavor":"Shows signs of long wear.","bonus":{"type":"gold","value":0.06}},
+{"id":180,"name":"Dusty Ribbon","rarity":"common","flavor":"The sort of thing nobody remembers.","bonus":{"type":"magicFind","value":0.11}},
+{"id":181,"name":"Dusty Rag","rarity":"common","flavor":"The sort of thing nobody remembers.","bonus":{"type":"regen","value":0.06}},
+{"id":182,"name":"Dull Root","rarity":"common","flavor":"Shows signs of long wear.","bonus":{"type":"xp","value":0.09}},
+{"id":183,"name":"Stale Leaf","rarity":"common","flavor":"Nothing special but it works.","bonus":{"type":"roomSpeed","value":0.1}},
+{"id":184,"name":"Stale Shell","rarity":"common","flavor":"Worn smooth by countless hands.","bonus":{"type":"hp","value":0.09}},
+{"id":185,"name":"Stained Page","rarity":"common","flavor":"Common as dirt.","bonus":{"type":"dmg","value":0.11}},
+{"id":186,"name":"Dull Latch","rarity":"common","flavor":"Thoroughly broken in over time.","bonus":{"type":"crit","value":0.05}},
+{"id":187,"name":"Charred Pebble","rarity":"common","flavor":"Nothing special but it works.","bonus":{"type":"gold","value":0.07}},
+{"id":188,"name":"Tarnished Pin","rarity":"common","flavor":"It has seen better days.","bonus":{"type":"magicFind","value":0.12}},
+{"id":189,"name":"Dusty Scroll","rarity":"common","flavor":"Common as dirt.","bonus":{"type":"regen","value":0.1}},
+{"id":190,"name":"Chipped Tab","rarity":"common","flavor":"Practical if utterly unremarkable.","bonus":{"type":"xp","value":0.07}},
+{"id":191,"name":"Charred Clasp","rarity":"common","flavor":"Well-used by many hands.","bonus":{"type":"roomSpeed","value":0.1}},
+{"id":192,"name":"Cracked Shell","rarity":"common","flavor":"Worn smooth by countless hands.","bonus":{"type":"hp","value":0.08}},
+{"id":193,"name":"Broken Screw","rarity":"common","flavor":"Serviceable and forgettable.","bonus":{"type":"dmg","value":0.13}},
+{"id":194,"name":"Dusty Latch","rarity":"common","flavor":"Well-used by many hands.","bonus":{"type":"crit","value":0.09}},
+{"id":195,"name":"Old Pod","rarity":"common","flavor":"Nothing special but it works.","bonus":{"type":"gold","value":0.09}},
+{"id":196,"name":"Blunt Seal","rarity":"common","flavor":"Well-used by many hands.","bonus":{"type":"magicFind","value":0.06}},
+{"id":197,"name":"Dusty Brick","rarity":"common","flavor":"Common as dirt.","bonus":{"type":"regen","value":0.14}},
+{"id":198,"name":"Cracked Pod","rarity":"common","flavor":"Well-used by many hands.","bonus":{"type":"xp","value":0.11}},
+{"id":199,"name":"Chipped Stone","rarity":"common","flavor":"Nothing special but it works.","bonus":{"type":"roomSpeed","value":0.05}},
+{"id":200,"name":"Dented Orb","rarity":"common","flavor":"Shows signs of long wear.","bonus":{"type":"hp","value":0.07}},
+{"id":201,"name":"Loose Page","rarity":"common","flavor":"Worn smooth by countless hands.","bonus":{"type":"dmg","value":0.08}},
+{"id":202,"name":"Bent Clasp","rarity":"common","flavor":"Weathered but still functional.","bonus":{"type":"crit","value":0.11}},
+{"id":203,"name":"Muddy Cog","rarity":"common","flavor":"An essential item for any journey.","bonus":{"type":"gold","value":0.07}},
+{"id":204,"name":"Cracked Button","rarity":"common","flavor":"It has seen better days.","bonus":{"type":"magicFind","value":0.14}},
+{"id":205,"name":"Old Gem","rarity":"common","flavor":"Thoroughly broken in over time.","bonus":{"type":"regen","value":0.06}},
+{"id":206,"name":"Frayed Screw","rarity":"common","flavor":"Weathered but still functional.","bonus":{"type":"xp","value":0.05}},
+{"id":207,"name":"Twisted Comb","rarity":"common","flavor":"Nothing special but it works.","bonus":{"type":"roomSpeed","value":0.14}},
+{"id":208,"name":"Blunt Page","rarity":"common","flavor":"The sort of thing nobody remembers.","bonus":{"type":"hp","value":0.14}},
+{"id":209,"name":"Dented Spindle","rarity":"common","flavor":"Serviceable and forgettable.","bonus":{"type":"dmg","value":0.06}},
+{"id":210,"name":"Worn Paper","rarity":"common","flavor":"It has seen better days.","bonus":{"type":"crit","value":0.05}},
+{"id":211,"name":"Frayed Cog","rarity":"common","flavor":"An essential item for any journey.","bonus":{"type":"gold","value":0.09}},
+{"id":212,"name":"Stale Cap","rarity":"common","flavor":"Bears the marks of heavy use.","bonus":{"type":"magicFind","value":0.07}},
+{"id":213,"name":"Worn Pebble","rarity":"common","flavor":"Worn smooth by countless hands.","bonus":{"type":"regen","value":0.05}},
+{"id":214,"name":"Crooked Hook","rarity":"common","flavor":"An essential item for any journey.","bonus":{"type":"xp","value":0.14}},
+{"id":215,"name":"Worn Stone","rarity":"common","flavor":"Practical if utterly unremarkable.","bonus":{"type":"roomSpeed","value":0.11}},
+{"id":216,"name":"Twisted Bucket","rarity":"common","flavor":"Practical if utterly unremarkable.","bonus":{"type":"hp","value":0.13}},
+{"id":217,"name":"Rusty Mirror","rarity":"common","flavor":"Nothing special but it works.","bonus":{"type":"dmg","value":0.05}},
+{"id":218,"name":"Stale Ring","rarity":"common","flavor":"Practical if utterly unremarkable.","bonus":{"type":"crit","value":0.07}},
+{"id":219,"name":"Loose Twig","rarity":"common","flavor":"The sort of thing nobody remembers.","bonus":{"type":"gold","value":0.07}},
+{"id":220,"name":"Bent Stick","rarity":"common","flavor":"Bears the marks of heavy use.","bonus":{"type":"magicFind","value":0.05}},
+{"id":221,"name":"Dull Helm","rarity":"common","flavor":"Serviceable and forgettable.","bonus":{"type":"regen","value":0.08}},
+{"id":222,"name":"Blunt Ribbon","rarity":"common","flavor":"A humble relic of daily life.","bonus":{"type":"xp","value":0.08}},
+{"id":223,"name":"Stale Comb","rarity":"common","flavor":"Practical if utterly unremarkable.","bonus":{"type":"roomSpeed","value":0.13}},
+{"id":224,"name":"Worn Rod","rarity":"common","flavor":"It has seen better days.","bonus":{"type":"hp","value":0.13}},
+{"id":225,"name":"Chipped Cloth","rarity":"common","flavor":"Worn smooth by countless hands.","bonus":{"type":"dmg","value":0.06}},
+{"id":226,"name":"Soggy Nail","rarity":"common","flavor":"Bears the marks of heavy use.","bonus":{"type":"crit","value":0.14}},
+{"id":227,"name":"Bent Board","rarity":"common","flavor":"A humble relic of daily life.","bonus":{"type":"gold","value":0.07}},
+{"id":228,"name":"Bent Knot","rarity":"common","flavor":"Worn smooth by countless hands.","bonus":{"type":"magicFind","value":0.1}},
+{"id":229,"name":"Cracked Nail","rarity":"common","flavor":"Shows signs of long wear.","bonus":{"type":"regen","value":0.07}},
+{"id":230,"name":"Bent Bead","rarity":"common","flavor":"Ordinary in every way.","bonus":{"type":"xp","value":0.13}},
+{"id":231,"name":"Dented Mark","rarity":"common","flavor":"Weathered but still functional.","bonus":{"type":"roomSpeed","value":0.1}},
+{"id":232,"name":"Charred Rope","rarity":"common","flavor":"The sort of thing nobody remembers.","bonus":{"type":"hp","value":0.1}},
+{"id":233,"name":"Twisted Stick","rarity":"common","flavor":"Thoroughly broken in over time.","bonus":{"type":"dmg","value":0.09}},
+{"id":234,"name":"Charred Knob","rarity":"common","flavor":"Worn smooth by countless hands.","bonus":{"type":"crit","value":0.06}},
+{"id":235,"name":"Loose Dice","rarity":"common","flavor":"Thoroughly broken in over time.","bonus":{"type":"gold","value":0.14}},
+{"id":236,"name":"Soggy Wire","rarity":"common","flavor":"It has seen better days.","bonus":{"type":"magicFind","value":0.11}},
+{"id":237,"name":"Cracked Horn","rarity":"common","flavor":"The sort of thing nobody remembers.","bonus":{"type":"regen","value":0.1}},
+{"id":238,"name":"Broken Latch","rarity":"common","flavor":"Worn smooth by countless hands.","bonus":{"type":"xp","value":0.05}},
+{"id":239,"name":"Scratched Cloth","rarity":"common","flavor":"Nothing special but it works.","bonus":{"type":"roomSpeed","value":0.09}},
+{"id":240,"name":"Loose Shard","rarity":"common","flavor":"It has seen better days.","bonus":{"type":"hp","value":0.14}},
+{"id":241,"name":"Stale Latch","rarity":"common","flavor":"Thoroughly broken in over time.","bonus":{"type":"dmg","value":0.07}},
+{"id":242,"name":"Scratched Stone","rarity":"common","flavor":"An essential item for any journey.","bonus":{"type":"crit","value":0.11}},
+{"id":243,"name":"Scratched Bead","rarity":"common","flavor":"Practical if utterly unremarkable.","bonus":{"type":"gold","value":0.13}},
+{"id":244,"name":"Bent Thread","rarity":"common","flavor":"It has seen better days.","bonus":{"type":"magicFind","value":0.12}},
+{"id":245,"name":"Scratched Tile","rarity":"common","flavor":"Ordinary in every way.","bonus":{"type":"regen","value":0.14}},
+{"id":246,"name":"Loose Stake","rarity":"common","flavor":"Shows signs of long wear.","bonus":{"type":"xp","value":0.11}},
+{"id":247,"name":"Crumpled Gem","rarity":"common","flavor":"Worn smooth by countless hands.","bonus":{"type":"roomSpeed","value":0.1}},
+{"id":248,"name":"Stale Seal","rarity":"common","flavor":"Common as dirt.","bonus":{"type":"hp","value":0.06}},
+{"id":249,"name":"Broken Coin","rarity":"common","flavor":"Bears the marks of heavy use.","bonus":{"type":"dmg","value":0.13}},
+{"id":250,"name":"Charred Pin","rarity":"common","flavor":"Weathered but still functional.","bonus":{"type":"crit","value":0.08}},
+{"id":251,"name":"Soggy Bead","rarity":"common","flavor":"Worn smooth by countless hands.","bonus":{"type":"gold","value":0.13}},
+{"id":252,"name":"Dusty Stone","rarity":"common","flavor":"Bears the marks of heavy use.","bonus":{"type":"magicFind","value":0.07}},
+{"id":253,"name":"Muddy Twig","rarity":"common","flavor":"Well-used by many hands.","bonus":{"type":"regen","value":0.05}},
+{"id":254,"name":"Rusty Shard","rarity":"common","flavor":"Worn smooth by countless hands.","bonus":{"type":"xp","value":0.09}},
+{"id":255,"name":"Dull Brick","rarity":"common","flavor":"Serviceable and forgettable.","bonus":{"type":"roomSpeed","value":0.13}},
+{"id":256,"name":"Tarnished Dice","rarity":"common","flavor":"Common as dirt.","bonus":{"type":"hp","value":0.07}},
+{"id":257,"name":"Soggy Sack","rarity":"common","flavor":"The sort of thing nobody remembers.","bonus":{"type":"dmg","value":0.11}},
+{"id":258,"name":"Tangled Knob","rarity":"common","flavor":"An essential item for any journey.","bonus":{"type":"crit","value":0.12}},
+{"id":259,"name":"Broken Bowl","rarity":"common","flavor":"Serviceable and forgettable.","bonus":{"type":"gold","value":0.1}},
+{"id":260,"name":"Twisted Ring","rarity":"common","flavor":"Common as dirt.","bonus":{"type":"magicFind","value":0.14}},
+{"id":261,"name":"Cracked Cork","rarity":"common","flavor":"Bears the marks of heavy use.","bonus":{"type":"regen","value":0.13}},
+{"id":262,"name":"Rusty Cloth","rarity":"common","flavor":"Weathered but still functional.","bonus":{"type":"xp","value":0.08}},
+{"id":263,"name":"Rusty Jar","rarity":"common","flavor":"Well-used by many hands.","bonus":{"type":"roomSpeed","value":0.08}},
+{"id":264,"name":"Worn Hook","rarity":"common","flavor":"Worn smooth by countless hands.","bonus":{"type":"hp","value":0.14}},
+{"id":265,"name":"Dented Ribbon","rarity":"common","flavor":"Worn smooth by countless hands.","bonus":{"type":"dmg","value":0.11}},
+{"id":266,"name":"Charred Stick","rarity":"common","flavor":"An essential item for any journey.","bonus":{"type":"crit","value":0.06}},
+{"id":267,"name":"Crooked Boot","rarity":"common","flavor":"Bears the marks of heavy use.","bonus":{"type":"gold","value":0.12}},
+{"id":268,"name":"Muddy Flint","rarity":"common","flavor":"Practical if utterly unremarkable.","bonus":{"type":"magicFind","value":0.07}},
+{"id":269,"name":"Tarnished Paper","rarity":"common","flavor":"Shows signs of long wear.","bonus":{"type":"regen","value":0.1}},
+{"id":270,"name":"Crooked Cork","rarity":"common","flavor":"Practical if utterly unremarkable.","bonus":{"type":"xp","value":0.14}},
+{"id":271,"name":"Dented Stick","rarity":"common","flavor":"The sort of thing nobody remembers.","bonus":{"type":"roomSpeed","value":0.15}},
+{"id":272,"name":"Dented Cap","rarity":"common","flavor":"Worn smooth by countless hands.","bonus":{"type":"hp","value":0.08}},
+{"id":273,"name":"Broken Button","rarity":"common","flavor":"Bears the marks of heavy use.","bonus":{"type":"dmg","value":0.05}},
+{"id":274,"name":"Chipped Pebble","rarity":"common","flavor":"Weathered but still functional.","bonus":{"type":"crit","value":0.09}},
+{"id":275,"name":"Rusty Arrow","rarity":"common","flavor":"Well-used by many hands.","bonus":{"type":"gold","value":0.12}},
+{"id":276,"name":"Worn Jar","rarity":"common","flavor":"Worn smooth by countless hands.","bonus":{"type":"magicFind","value":0.09}},
+{"id":277,"name":"Crooked Screw","rarity":"common","flavor":"Serviceable and forgettable.","bonus":{"type":"regen","value":0.06}},
+{"id":278,"name":"Tangled Clasp","rarity":"common","flavor":"Bears the marks of heavy use.","bonus":{"type":"xp","value":0.15}},
+{"id":279,"name":"Broken Cloth","rarity":"common","flavor":"Practical if utterly unremarkable.","bonus":{"type":"roomSpeed","value":0.1}},
+{"id":280,"name":"Soggy Board","rarity":"common","flavor":"An essential item for any journey.","bonus":{"type":"hp","value":0.13}},
+{"id":281,"name":"Tangled Cog","rarity":"common","flavor":"An essential item for any journey.","bonus":{"type":"dmg","value":0.12}},
+{"id":282,"name":"Worn Shell","rarity":"common","flavor":"An essential item for any journey.","bonus":{"type":"crit","value":0.07}},
+{"id":283,"name":"Dull Wire","rarity":"common","flavor":"Bears the marks of heavy use.","bonus":{"type":"gold","value":0.13}},
+{"id":284,"name":"Chipped Leaf","rarity":"common","flavor":"Well-used by many hands.","bonus":{"type":"magicFind","value":0.09}},
+{"id":285,"name":"Tarnished Bolt","rarity":"common","flavor":"It has seen better days.","bonus":{"type":"regen","value":0.1}},
+{"id":286,"name":"Rusty Flint","rarity":"common","flavor":"The sort of thing nobody remembers.","bonus":{"type":"xp","value":0.12}},
+{"id":287,"name":"Crumpled Tab","rarity":"common","flavor":"Serviceable and forgettable.","bonus":{"type":"roomSpeed","value":0.12}},
+{"id":288,"name":"Tangled Mirror","rarity":"common","flavor":"Ordinary in every way.","bonus":{"type":"hp","value":0.09}},
+{"id":289,"name":"Cracked Lace","rarity":"common","flavor":"It has seen better days.","bonus":{"type":"dmg","value":0.09}},
+{"id":290,"name":"Twisted Mirror","rarity":"common","flavor":"Nothing special but it works.","bonus":{"type":"crit","value":0.12}},
+{"id":291,"name":"Crumpled Board","rarity":"common","flavor":"Shows signs of long wear.","bonus":{"type":"gold","value":0.13}},
+{"id":292,"name":"Old Cap","rarity":"common","flavor":"Nothing special but it works.","bonus":{"type":"magicFind","value":0.08}},
+{"id":293,"name":"Twisted Cap","rarity":"common","flavor":"A humble relic of daily life.","bonus":{"type":"regen","value":0.11}},
+{"id":294,"name":"Stained Stick","rarity":"common","flavor":"Nothing special but it works.","bonus":{"type":"xp","value":0.11}},
+{"id":295,"name":"Scratched Twig","rarity":"common","flavor":"Nothing special but it works.","bonus":{"type":"roomSpeed","value":0.15}},
+{"id":296,"name":"Loose Tab","rarity":"common","flavor":"Nothing special but it works.","bonus":{"type":"hp","value":0.15}},
+{"id":297,"name":"Muddy Spindle","rarity":"common","flavor":"A humble relic of daily life.","bonus":{"type":"dmg","value":0.08}},
+{"id":298,"name":"Stale Card","rarity":"common","flavor":"It has seen better days.","bonus":{"type":"crit","value":0.09}},
+{"id":299,"name":"Crumpled Page","rarity":"common","flavor":"Common as dirt.","bonus":{"type":"gold","value":0.14}},
+{"id":300,"name":"Tangled Orb","rarity":"common","flavor":"Ordinary in every way.","bonus":{"type":"magicFind","value":0.11}},
+{"id":301,"name":"Frayed Scroll","rarity":"common","flavor":"Bears the marks of heavy use.","bonus":{"type":"regen","value":0.1}},
+{"id":302,"name":"Stale Rope","rarity":"common","flavor":"Weathered but still functional.","bonus":{"type":"xp","value":0.09}},
+{"id":303,"name":"Charred Gem","rarity":"common","flavor":"Practical if utterly unremarkable.","bonus":{"type":"roomSpeed","value":0.09}},
+{"id":304,"name":"Bent Nail","rarity":"common","flavor":"Thoroughly broken in over time.","bonus":{"type":"hp","value":0.06}},
+{"id":305,"name":"Chipped Rod","rarity":"common","flavor":"Well-used by many hands.","bonus":{"type":"dmg","value":0.06}},
+{"id":306,"name":"Cracked Button","rarity":"common","flavor":"Ordinary in every way.","bonus":{"type":"crit","value":0.14}},
+{"id":307,"name":"Old Boot","rarity":"common","flavor":"Ordinary in every way.","bonus":{"type":"gold","value":0.08}},
+{"id":308,"name":"Crooked Stick","rarity":"common","flavor":"It has seen better days.","bonus":{"type":"magicFind","value":0.1}},
+{"id":309,"name":"Stained Boot","rarity":"common","flavor":"A humble relic of daily life.","bonus":{"type":"regen","value":0.1}},
+{"id":310,"name":"Crumpled Patch","rarity":"common","flavor":"Worn smooth by countless hands.","bonus":{"type":"xp","value":0.13}},
+{"id":311,"name":"Tangled Dice","rarity":"common","flavor":"Thoroughly broken in over time.","bonus":{"type":"roomSpeed","value":0.11}},
+{"id":312,"name":"Dusty Bead","rarity":"common","flavor":"Bears the marks of heavy use.","bonus":{"type":"hp","value":0.09}},
+{"id":313,"name":"Cracked Rod","rarity":"common","flavor":"Weathered but still functional.","bonus":{"type":"dmg","value":0.09}},
+{"id":314,"name":"Frayed Horn","rarity":"common","flavor":"Common as dirt.","bonus":{"type":"crit","value":0.07}},
+{"id":315,"name":"Soggy Spindle","rarity":"common","flavor":"Practical if utterly unremarkable.","bonus":{"type":"gold","value":0.15}},
+{"id":316,"name":"Soggy Latch","rarity":"common","flavor":"Well-used by many hands.","bonus":{"type":"magicFind","value":0.06}},
+{"id":317,"name":"Worn Disk","rarity":"common","flavor":"Thoroughly broken in over time.","bonus":{"type":"regen","value":0.14}},
+{"id":318,"name":"Tarnished Leaf","rarity":"common","flavor":"Thoroughly broken in over time.","bonus":{"type":"xp","value":0.09}},
+{"id":319,"name":"Soggy Token","rarity":"common","flavor":"Practical if utterly unremarkable.","bonus":{"type":"roomSpeed","value":0.12}},
+{"id":320,"name":"Bent Wire","rarity":"common","flavor":"Worn smooth by countless hands.","bonus":{"type":"hp","value":0.13}},
+{"id":321,"name":"Dull Key","rarity":"common","flavor":"Practical if utterly unremarkable.","bonus":{"type":"dmg","value":0.06}},
+{"id":322,"name":"Crumpled Spring","rarity":"common","flavor":"Ordinary in every way.","bonus":{"type":"crit","value":0.07}},
+{"id":323,"name":"Charred Nail","rarity":"common","flavor":"Ordinary in every way.","bonus":{"type":"gold","value":0.09}},
+{"id":324,"name":"Old Knob","rarity":"common","flavor":"Weathered but still functional.","bonus":{"type":"magicFind","value":0.07}},
+{"id":325,"name":"Rusty Lace","rarity":"common","flavor":"Bears the marks of heavy use.","bonus":{"type":"regen","value":0.13}},
+{"id":326,"name":"Charred Pebble","rarity":"common","flavor":"Practical if utterly unremarkable.","bonus":{"type":"xp","value":0.07}},
+{"id":327,"name":"Dusty Thimble","rarity":"common","flavor":"An essential item for any journey.","bonus":{"type":"roomSpeed","value":0.15}},
+{"id":328,"name":"Dull Knot","rarity":"common","flavor":"Weathered but still functional.","bonus":{"type":"hp","value":0.1}},
+{"id":329,"name":"Cracked Lace","rarity":"common","flavor":"Common as dirt.","bonus":{"type":"dmg","value":0.11}},
+{"id":330,"name":"Faded Stake","rarity":"common","flavor":"Ordinary in every way.","bonus":{"type":"crit","value":0.09}},
+{"id":331,"name":"Tarnished Patch","rarity":"common","flavor":"Practical if utterly unremarkable.","bonus":{"type":"gold","value":0.08}},
+{"id":332,"name":"Loose Cog","rarity":"common","flavor":"It has seen better days.","bonus":{"type":"magicFind","value":0.08}},
+{"id":333,"name":"Bent Screw","rarity":"common","flavor":"Common as dirt.","bonus":{"type":"regen","value":0.14}},
+{"id":334,"name":"Old Token","rarity":"common","flavor":"Bears the marks of heavy use.","bonus":{"type":"xp","value":0.06}},
+{"id":335,"name":"Frayed Gem","rarity":"common","flavor":"Nothing special but it works.","bonus":{"type":"roomSpeed","value":0.11}},
+{"id":336,"name":"Dented Helm","rarity":"common","flavor":"Thoroughly broken in over time.","bonus":{"type":"hp","value":0.13}},
+{"id":337,"name":"Frayed Latch","rarity":"common","flavor":"The sort of thing nobody remembers.","bonus":{"type":"dmg","value":0.06}},
+{"id":338,"name":"Rusty Button","rarity":"common","flavor":"Well-used by many hands.","bonus":{"type":"crit","value":0.12}},
+{"id":339,"name":"Tangled Knob","rarity":"common","flavor":"Weathered but still functional.","bonus":{"type":"gold","value":0.12}},
+{"id":340,"name":"Old Edge","rarity":"common","flavor":"Ordinary in every way.","bonus":{"type":"magicFind","value":0.1}},
+{"id":341,"name":"Blunt Latch","rarity":"common","flavor":"A humble relic of daily life.","bonus":{"type":"regen","value":0.13}},
+{"id":342,"name":"Twisted Spring","rarity":"common","flavor":"Common as dirt.","bonus":{"type":"xp","value":0.14}},
+{"id":343,"name":"Crumpled Disk","rarity":"common","flavor":"Worn smooth by countless hands.","bonus":{"type":"roomSpeed","value":0.12}},
+{"id":344,"name":"Chipped Brick","rarity":"common","flavor":"Common as dirt.","bonus":{"type":"hp","value":0.14}},
+{"id":345,"name":"Scratched Key","rarity":"common","flavor":"It has seen better days.","bonus":{"type":"dmg","value":0.1}},
+{"id":346,"name":"Stained Pin","rarity":"common","flavor":"Ordinary in every way.","bonus":{"type":"crit","value":0.07}},
+{"id":347,"name":"Crumpled Flint","rarity":"common","flavor":"Serviceable and forgettable.","bonus":{"type":"gold","value":0.11}},
+{"id":348,"name":"Cracked Knot","rarity":"common","flavor":"Serviceable and forgettable.","bonus":{"type":"magicFind","value":0.13}},
+{"id":349,"name":"Tangled Cup","rarity":"common","flavor":"Shows signs of long wear.","bonus":{"type":"regen","value":0.13}},
+{"id":350,"name":"Tangled Card","rarity":"common","flavor":"Well-used by many hands.","bonus":{"type":"xp","value":0.11}},
+{"id":351,"name":"Chipped Boot","rarity":"common","flavor":"Weathered but still functional.","bonus":{"type":"roomSpeed","value":0.09}},
+{"id":352,"name":"Faded Shell","rarity":"common","flavor":"Bears the marks of heavy use.","bonus":{"type":"hp","value":0.07}},
+{"id":353,"name":"Dusty Pod","rarity":"common","flavor":"Worn smooth by countless hands.","bonus":{"type":"dmg","value":0.07}},
+{"id":354,"name":"Stained Knob","rarity":"common","flavor":"Practical if utterly unremarkable.","bonus":{"type":"crit","value":0.15}},
+{"id":355,"name":"Stale Clasp","rarity":"common","flavor":"Worn smooth by countless hands.","bonus":{"type":"gold","value":0.08}},
+{"id":356,"name":"Chipped Sack","rarity":"common","flavor":"Shows signs of long wear.","bonus":{"type":"magicFind","value":0.11}},
+{"id":357,"name":"Muddy Orb","rarity":"common","flavor":"A humble relic of daily life.","bonus":{"type":"regen","value":0.11}},
+{"id":358,"name":"Cracked Shard","rarity":"common","flavor":"It has seen better days.","bonus":{"type":"xp","value":0.11}},
+{"id":359,"name":"Dented Rod","rarity":"common","flavor":"A humble relic of daily life.","bonus":{"type":"roomSpeed","value":0.07}},
+{"id":360,"name":"Crooked Stake","rarity":"common","flavor":"Ordinary in every way.","bonus":{"type":"hp","value":0.07}},
+{"id":361,"name":"Loose Wire","rarity":"common","flavor":"Bears the marks of heavy use.","bonus":{"type":"dmg","value":0.05}},
+{"id":362,"name":"Cracked Paper","rarity":"common","flavor":"An essential item for any journey.","bonus":{"type":"crit","value":0.09}},
+{"id":363,"name":"Soggy Mirror","rarity":"common","flavor":"Weathered but still functional.","bonus":{"type":"gold","value":0.07}},
+{"id":364,"name":"Loose Coin","rarity":"common","flavor":"Shows signs of long wear.","bonus":{"type":"magicFind","value":0.13}},
+{"id":365,"name":"Crooked Ring","rarity":"common","flavor":"An essential item for any journey.","bonus":{"type":"regen","value":0.1}},
+{"id":366,"name":"Frayed Disk","rarity":"common","flavor":"Shows signs of long wear.","bonus":{"type":"xp","value":0.07}},
+{"id":367,"name":"Worn Shard","rarity":"common","flavor":"Common as dirt.","bonus":{"type":"roomSpeed","value":0.09}},
+{"id":368,"name":"Old Arrow","rarity":"common","flavor":"Thoroughly broken in over time.","bonus":{"type":"hp","value":0.13}},
+{"id":369,"name":"Bent Cup","rarity":"common","flavor":"Well-used by many hands.","bonus":{"type":"dmg","value":0.06}},
+{"id":370,"name":"Crooked Spindle","rarity":"common","flavor":"Serviceable and forgettable.","bonus":{"type":"crit","value":0.06}},
+{"id":371,"name":"Frayed Dice","rarity":"common","flavor":"Worn smooth by countless hands.","bonus":{"type":"gold","value":0.06}},
+{"id":372,"name":"Dented Clasp","rarity":"common","flavor":"Worn smooth by countless hands.","bonus":{"type":"magicFind","value":0.12}},
+{"id":373,"name":"Broken Spool","rarity":"common","flavor":"Practical if utterly unremarkable.","bonus":{"type":"regen","value":0.14}},
+{"id":374,"name":"Dusty Bowl","rarity":"common","flavor":"Weathered but still functional.","bonus":{"type":"xp","value":0.12}},
+{"id":375,"name":"Stained Nail","rarity":"common","flavor":"Serviceable and forgettable.","bonus":{"type":"roomSpeed","value":0.15}},
+{"id":376,"name":"Tangled Patch","rarity":"common","flavor":"An essential item for any journey.","bonus":{"type":"hp","value":0.14}},
+{"id":377,"name":"Dusty Stake","rarity":"common","flavor":"Nothing special but it works.","bonus":{"type":"dmg","value":0.06}},
+{"id":378,"name":"Tangled Disk","rarity":"common","flavor":"Shows signs of long wear.","bonus":{"type":"crit","value":0.06}},
+{"id":379,"name":"Muddy Latch","rarity":"common","flavor":"Worn smooth by countless hands.","bonus":{"type":"gold","value":0.12}},
+{"id":380,"name":"Tangled Bead","rarity":"common","flavor":"Worn smooth by countless hands.","bonus":{"type":"magicFind","value":0.09}},
+{"id":381,"name":"Blunt Token","rarity":"common","flavor":"Serviceable and forgettable.","bonus":{"type":"regen","value":0.09}},
+{"id":382,"name":"Dented Pebble","rarity":"common","flavor":"Bears the marks of heavy use.","bonus":{"type":"xp","value":0.15}},
+{"id":383,"name":"Soggy Knot","rarity":"common","flavor":"Bears the marks of heavy use.","bonus":{"type":"roomSpeed","value":0.09}},
+{"id":384,"name":"Tangled Pin","rarity":"common","flavor":"Thoroughly broken in over time.","bonus":{"type":"hp","value":0.06}},
+{"id":385,"name":"Dull Ribbon","rarity":"common","flavor":"Serviceable and forgettable.","bonus":{"type":"dmg","value":0.13}},
+{"id":386,"name":"Tangled Flint","rarity":"common","flavor":"Serviceable and forgettable.","bonus":{"type":"crit","value":0.13}},
+{"id":387,"name":"Crumpled Horn","rarity":"common","flavor":"Nothing special but it works.","bonus":{"type":"gold","value":0.11}},
+{"id":388,"name":"Blunt Stone","rarity":"common","flavor":"An essential item for any journey.","bonus":{"type":"magicFind","value":0.05}},
+{"id":389,"name":"Muddy Wire","rarity":"common","flavor":"Bears the marks of heavy use.","bonus":{"type":"regen","value":0.11}},
+{"id":390,"name":"Dull Cup","rarity":"common","flavor":"Bears the marks of heavy use.","bonus":{"type":"xp","value":0.12}},
+{"id":391,"name":"Stale Mark","rarity":"common","flavor":"Serviceable and forgettable.","bonus":{"type":"roomSpeed","value":0.14}},
+{"id":392,"name":"Dusty Mark","rarity":"common","flavor":"Practical if utterly unremarkable.","bonus":{"type":"hp","value":0.15}},
+{"id":393,"name":"Charred Pebble","rarity":"common","flavor":"Thoroughly broken in over time.","bonus":{"type":"dmg","value":0.13}},
+{"id":394,"name":"Dented Cup","rarity":"common","flavor":"Worn smooth by countless hands.","bonus":{"type":"crit","value":0.11}},
+{"id":395,"name":"Blunt Blade","rarity":"common","flavor":"Shows signs of long wear.","bonus":{"type":"gold","value":0.11}},
+{"id":396,"name":"Broken Horn","rarity":"common","flavor":"Worn smooth by countless hands.","bonus":{"type":"magicFind","value":0.07}},
+{"id":397,"name":"Rusty Dice","rarity":"common","flavor":"An essential item for any journey.","bonus":{"type":"regen","value":0.08}},
+{"id":398,"name":"Tangled Cork","rarity":"common","flavor":"An essential item for any journey.","bonus":{"type":"xp","value":0.12}},
+{"id":399,"name":"Dusty Button","rarity":"common","flavor":"Serviceable and forgettable.","bonus":{"type":"roomSpeed","value":0.07}},
+{"id":400,"name":"Garnet Ring","rarity":"uncommon","flavor":"A treasure among common things.","bonus":{"type":"hp","value":0.21}},
+{"id":401,"name":"Copper Chain","rarity":"uncommon","flavor":"Catches the light in interesting ways.","bonus":{"type":"dmg","value":0.26}},
+{"id":402,"name":"Ruby Amulet","rarity":"uncommon","flavor":"More than meets the eye.","bonus":{"type":"crit","value":0.28}},
+{"id":403,"name":"Ruby Earring","rarity":"uncommon","flavor":"Catches the light in interesting ways.","bonus":{"type":"gold","value":0.29}},
+{"id":404,"name":"Coral Pendant","rarity":"uncommon","flavor":"Brings unexpected joy to its bearer.","bonus":{"type":"magicFind","value":0.28}},
+{"id":405,"name":"Crystal Tablet","rarity":"uncommon","flavor":"Possesses a certain mystique.","bonus":{"type":"regen","value":0.25}},
+{"id":406,"name":"Ivory Dice","rarity":"uncommon","flavor":"Whispers of stories untold.","bonus":{"type":"xp","value":0.11}},
+{"id":407,"name":"Quartz Tusk","rarity":"uncommon","flavor":"A treasure among common things.","bonus":{"type":"roomSpeed","value":0.3}},
+{"id":408,"name":"Copper Crown","rarity":"uncommon","flavor":"Worth more than its weight.","bonus":{"type":"hp","value":0.18}},
+{"id":409,"name":"Gleaming Earring","rarity":"uncommon","flavor":"More than meets the eye.","bonus":{"type":"dmg","value":0.24}},
+{"id":410,"name":"Gleaming Chain","rarity":"uncommon","flavor":"Hints at adventures yet to come.","bonus":{"type":"crit","value":0.15}},
+{"id":411,"name":"Polished Scale","rarity":"uncommon","flavor":"Crafted by patient hands long ago.","bonus":{"type":"gold","value":0.2}},
+{"id":412,"name":"Crimson Crown","rarity":"uncommon","flavor":"Whispers of stories untold.","bonus":{"type":"magicFind","value":0.28}},
+{"id":413,"name":"Onyx Bracelet","rarity":"uncommon","flavor":"Brings unexpected joy to its bearer.","bonus":{"type":"regen","value":0.14}},
+{"id":414,"name":"Pearl Tusk","rarity":"uncommon","flavor":"Possesses a certain mystique.","bonus":{"type":"xp","value":0.21}},
+{"id":415,"name":"Iron Tusk","rarity":"uncommon","flavor":"Crafted by patient hands long ago.","bonus":{"type":"roomSpeed","value":0.28}},
+{"id":416,"name":"Bronze Tablet","rarity":"uncommon","flavor":"Crafted by patient hands long ago.","bonus":{"type":"hp","value":0.16}},
+{"id":417,"name":"Gleaming Staff","rarity":"uncommon","flavor":"Radiates quiet confidence.","bonus":{"type":"dmg","value":0.28}},
+{"id":418,"name":"Pearl Amulet","rarity":"uncommon","flavor":"Hints at adventures yet to come.","bonus":{"type":"crit","value":0.18}},
+{"id":419,"name":"Garnet Amulet","rarity":"uncommon","flavor":"More than meets the eye.","bonus":{"type":"gold","value":0.25}},
+{"id":420,"name":"Pearl Button","rarity":"uncommon","flavor":"Whispers of stories untold.","bonus":{"type":"magicFind","value":0.22}},
+{"id":421,"name":"Sapphire Shard","rarity":"uncommon","flavor":"Few would overlook its charm.","bonus":{"type":"regen","value":0.25}},
+{"id":422,"name":"Crimson Scale","rarity":"uncommon","flavor":"Hints at adventures yet to come.","bonus":{"type":"xp","value":0.23}},
+{"id":423,"name":"Ruby Locket","rarity":"uncommon","flavor":"Catches the light in interesting ways.","bonus":{"type":"roomSpeed","value":0.14}},
+{"id":424,"name":"Quartz Gem","rarity":"uncommon","flavor":"Few would overlook its charm.","bonus":{"type":"hp","value":0.23}},
+{"id":425,"name":"Amber Ring","rarity":"uncommon","flavor":"A treasure among common things.","bonus":{"type":"dmg","value":0.14}},
+{"id":426,"name":"Copper Chain","rarity":"uncommon","flavor":"Crafted by patient hands long ago.","bonus":{"type":"crit","value":0.29}},
+{"id":427,"name":"Opal Locket","rarity":"uncommon","flavor":"Few would overlook its charm.","bonus":{"type":"gold","value":0.2}},
+{"id":428,"name":"Frosted Earring","rarity":"uncommon","flavor":"Worth more than its weight.","bonus":{"type":"magicFind","value":0.14}},
+{"id":429,"name":"Topaz Staff","rarity":"uncommon","flavor":"Crafted by patient hands long ago.","bonus":{"type":"regen","value":0.11}},
+{"id":430,"name":"Crystal Scale","rarity":"uncommon","flavor":"More than meets the eye.","bonus":{"type":"xp","value":0.16}},
+{"id":431,"name":"Gleaming Shard","rarity":"uncommon","flavor":"More than meets the eye.","bonus":{"type":"roomSpeed","value":0.24}},
+{"id":432,"name":"Pearl Shard","rarity":"uncommon","flavor":"Brings unexpected joy to its bearer.","bonus":{"type":"hp","value":0.28}},
+{"id":433,"name":"Amber Button","rarity":"uncommon","flavor":"An uncommon find indeed.","bonus":{"type":"dmg","value":0.22}},
+{"id":434,"name":"Crimson Scroll","rarity":"uncommon","flavor":"Quality that endures through time.","bonus":{"type":"crit","value":0.16}},
+{"id":435,"name":"Copper Feather","rarity":"uncommon","flavor":"Radiates quiet confidence.","bonus":{"type":"gold","value":0.2}},
+{"id":436,"name":"Gleaming Scale","rarity":"uncommon","flavor":"Worth more than its weight.","bonus":{"type":"magicFind","value":0.29}},
+{"id":437,"name":"Gilded Token","rarity":"uncommon","flavor":"More than meets the eye.","bonus":{"type":"regen","value":0.18}},
+{"id":438,"name":"Steel Disc","rarity":"uncommon","flavor":"Worth more than its weight.","bonus":{"type":"xp","value":0.16}},
+{"id":439,"name":"Pearl Shard","rarity":"uncommon","flavor":"Possesses a certain mystique.","bonus":{"type":"roomSpeed","value":0.24}},
+{"id":440,"name":"Gilded Button","rarity":"uncommon","flavor":"Brings unexpected joy to its bearer.","bonus":{"type":"hp","value":0.19}},
+{"id":441,"name":"Gilded Amulet","rarity":"uncommon","flavor":"Brings unexpected joy to its bearer.","bonus":{"type":"dmg","value":0.25}},
+{"id":442,"name":"Copper Medal","rarity":"uncommon","flavor":"Quality that endures through time.","bonus":{"type":"crit","value":0.23}},
+{"id":443,"name":"Onyx Feather","rarity":"uncommon","flavor":"Worth more than its weight.","bonus":{"type":"gold","value":0.15}},
+{"id":444,"name":"Obsidian Mirror","rarity":"uncommon","flavor":"Catches the light in interesting ways.","bonus":{"type":"magicFind","value":0.23}},
+{"id":445,"name":"Silver Charm","rarity":"uncommon","flavor":"Possesses a certain mystique.","bonus":{"type":"regen","value":0.13}},
+{"id":446,"name":"Ruby Chain","rarity":"uncommon","flavor":"Catches the light in interesting ways.","bonus":{"type":"xp","value":0.25}},
+{"id":447,"name":"Gleaming Tusk","rarity":"uncommon","flavor":"Worth more than its weight.","bonus":{"type":"roomSpeed","value":0.1}},
+{"id":448,"name":"Polished Crown","rarity":"uncommon","flavor":"Catches the light in interesting ways.","bonus":{"type":"hp","value":0.2}},
+{"id":449,"name":"Ivory Claw","rarity":"uncommon","flavor":"A treasure among common things.","bonus":{"type":"dmg","value":0.15}},
+{"id":450,"name":"Polished Locket","rarity":"uncommon","flavor":"Few would overlook its charm.","bonus":{"type":"crit","value":0.23}},
+{"id":451,"name":"Gleaming Pendant","rarity":"uncommon","flavor":"Worth more than its weight.","bonus":{"type":"gold","value":0.26}},
+{"id":452,"name":"Jade Pendant","rarity":"uncommon","flavor":"More than meets the eye.","bonus":{"type":"magicFind","value":0.19}},
+{"id":453,"name":"Garnet Staff","rarity":"uncommon","flavor":"Few would overlook its charm.","bonus":{"type":"regen","value":0.19}},
+{"id":454,"name":"Obsidian Button","rarity":"uncommon","flavor":"More than meets the eye.","bonus":{"type":"xp","value":0.23}},
+{"id":455,"name":"Iron Disc","rarity":"uncommon","flavor":"Whispers of stories untold.","bonus":{"type":"roomSpeed","value":0.24}},
+{"id":456,"name":"Quartz Scroll","rarity":"uncommon","flavor":"Hints at adventures yet to come.","bonus":{"type":"hp","value":0.21}},
+{"id":457,"name":"Jade Mirror","rarity":"uncommon","flavor":"Possesses a certain mystique.","bonus":{"type":"dmg","value":0.18}},
+{"id":458,"name":"Obsidian Earring","rarity":"uncommon","flavor":"An uncommon find indeed.","bonus":{"type":"crit","value":0.22}},
+{"id":459,"name":"Pearl Brooch","rarity":"uncommon","flavor":"Brings unexpected joy to its bearer.","bonus":{"type":"gold","value":0.27}},
+{"id":460,"name":"Iron Token","rarity":"uncommon","flavor":"Whispers of stories untold.","bonus":{"type":"magicFind","value":0.11}},
+{"id":461,"name":"Ruby Ring","rarity":"uncommon","flavor":"Crafted by patient hands long ago.","bonus":{"type":"regen","value":0.27}},
+{"id":462,"name":"Emerald Key","rarity":"uncommon","flavor":"An uncommon find indeed.","bonus":{"type":"xp","value":0.11}},
+{"id":463,"name":"Turquoise Dice","rarity":"uncommon","flavor":"Quality that endures through time.","bonus":{"type":"roomSpeed","value":0.17}},
+{"id":464,"name":"Golden Crown","rarity":"uncommon","flavor":"Remarkable for its elegant simplicity.","bonus":{"type":"hp","value":0.29}},
+{"id":465,"name":"Crystal Earring","rarity":"uncommon","flavor":"Few would overlook its charm.","bonus":{"type":"dmg","value":0.22}},
+{"id":466,"name":"Opal Coin","rarity":"uncommon","flavor":"Few would overlook its charm.","bonus":{"type":"crit","value":0.29}},
+{"id":467,"name":"Polished Buckle","rarity":"uncommon","flavor":"Hints at adventures yet to come.","bonus":{"type":"gold","value":0.21}},
+{"id":468,"name":"Jade Medal","rarity":"uncommon","flavor":"Speaks of distant lands.","bonus":{"type":"magicFind","value":0.15}},
+{"id":469,"name":"Iron Medal","rarity":"uncommon","flavor":"Few would overlook its charm.","bonus":{"type":"regen","value":0.16}},
+{"id":470,"name":"Bronze Scale","rarity":"uncommon","flavor":"Brings unexpected joy to its bearer.","bonus":{"type":"xp","value":0.15}},
+{"id":471,"name":"Gleaming Fang","rarity":"uncommon","flavor":"Few would overlook its charm.","bonus":{"type":"roomSpeed","value":0.11}},
+{"id":472,"name":"Jade Charm","rarity":"uncommon","flavor":"Few would overlook its charm.","bonus":{"type":"hp","value":0.15}},
+{"id":473,"name":"Emerald Tusk","rarity":"uncommon","flavor":"Radiates quiet confidence.","bonus":{"type":"dmg","value":0.26}},
+{"id":474,"name":"Frosted Token","rarity":"uncommon","flavor":"Whispers of stories untold.","bonus":{"type":"crit","value":0.27}},
+{"id":475,"name":"Turquoise Brooch","rarity":"uncommon","flavor":"Whispers of stories untold.","bonus":{"type":"gold","value":0.1}},
+{"id":476,"name":"Frosted Coin","rarity":"uncommon","flavor":"A treasure among common things.","bonus":{"type":"magicFind","value":0.12}},
+{"id":477,"name":"Gilded Ring","rarity":"uncommon","flavor":"Whispers of stories untold.","bonus":{"type":"regen","value":0.11}},
+{"id":478,"name":"Moonstone Amulet","rarity":"uncommon","flavor":"Hints at adventures yet to come.","bonus":{"type":"xp","value":0.27}},
+{"id":479,"name":"Frosted Charm","rarity":"uncommon","flavor":"Possesses a certain mystique.","bonus":{"type":"roomSpeed","value":0.23}},
+{"id":480,"name":"Sapphire Bracelet","rarity":"uncommon","flavor":"Remarkable for its elegant simplicity.","bonus":{"type":"hp","value":0.12}},
+{"id":481,"name":"Emerald Locket","rarity":"uncommon","flavor":"Brings unexpected joy to its bearer.","bonus":{"type":"dmg","value":0.22}},
+{"id":482,"name":"Golden Fang","rarity":"uncommon","flavor":"Crafted by patient hands long ago.","bonus":{"type":"crit","value":0.22}},
+{"id":483,"name":"Gleaming Bead","rarity":"uncommon","flavor":"Remarkable for its elegant simplicity.","bonus":{"type":"gold","value":0.13}},
+{"id":484,"name":"Crystal Medal","rarity":"uncommon","flavor":"More than meets the eye.","bonus":{"type":"magicFind","value":0.26}},
+{"id":485,"name":"Ivory Bead","rarity":"uncommon","flavor":"Catches the light in interesting ways.","bonus":{"type":"regen","value":0.11}},
+{"id":486,"name":"Iron Tablet","rarity":"uncommon","flavor":"Hints at adventures yet to come.","bonus":{"type":"xp","value":0.14}},
+{"id":487,"name":"Coral Dice","rarity":"uncommon","flavor":"An uncommon find indeed.","bonus":{"type":"roomSpeed","value":0.11}},
+{"id":488,"name":"Garnet Medal","rarity":"uncommon","flavor":"Speaks of distant lands.","bonus":{"type":"hp","value":0.24}},
+{"id":489,"name":"Bronze Mirror","rarity":"uncommon","flavor":"Crafted by patient hands long ago.","bonus":{"type":"dmg","value":0.16}},
+{"id":490,"name":"Golden Scale","rarity":"uncommon","flavor":"More than meets the eye.","bonus":{"type":"crit","value":0.26}},
+{"id":491,"name":"Gleaming Gem","rarity":"uncommon","flavor":"Speaks of distant lands.","bonus":{"type":"gold","value":0.23}},
+{"id":492,"name":"Crystal Scale","rarity":"uncommon","flavor":"Worth more than its weight.","bonus":{"type":"magicFind","value":0.16}},
+{"id":493,"name":"Golden Tusk","rarity":"uncommon","flavor":"More than meets the eye.","bonus":{"type":"regen","value":0.12}},
+{"id":494,"name":"Ruby Chain","rarity":"uncommon","flavor":"Catches the light in interesting ways.","bonus":{"type":"xp","value":0.28}},
+{"id":495,"name":"Topaz Bead","rarity":"uncommon","flavor":"Whispers of stories untold.","bonus":{"type":"roomSpeed","value":0.12}},
+{"id":496,"name":"Frosted Dice","rarity":"uncommon","flavor":"Quality that endures through time.","bonus":{"type":"hp","value":0.23}},
+{"id":497,"name":"Polished Scroll","rarity":"uncommon","flavor":"Brings unexpected joy to its bearer.","bonus":{"type":"dmg","value":0.16}},
+{"id":498,"name":"Frosted Coin","rarity":"uncommon","flavor":"More than meets the eye.","bonus":{"type":"crit","value":0.27}},
+{"id":499,"name":"Amber Tusk","rarity":"uncommon","flavor":"Few would overlook its charm.","bonus":{"type":"gold","value":0.26}},
+{"id":500,"name":"Steel Tablet","rarity":"uncommon","flavor":"Possesses a certain mystique.","bonus":{"type":"magicFind","value":0.21}},
+{"id":501,"name":"Golden Button","rarity":"uncommon","flavor":"Worth more than its weight.","bonus":{"type":"regen","value":0.28}},
+{"id":502,"name":"Amber Bead","rarity":"uncommon","flavor":"Few would overlook its charm.","bonus":{"type":"xp","value":0.21}},
+{"id":503,"name":"Ruby Tablet","rarity":"uncommon","flavor":"Radiates quiet confidence.","bonus":{"type":"roomSpeed","value":0.15}},
+{"id":504,"name":"Gleaming Disc","rarity":"uncommon","flavor":"A treasure among common things.","bonus":{"type":"hp","value":0.28}},
+{"id":505,"name":"Iron Coin","rarity":"uncommon","flavor":"Quality that endures through time.","bonus":{"type":"dmg","value":0.2}},
+{"id":506,"name":"Moonstone Mirror","rarity":"uncommon","flavor":"Remarkable for its elegant simplicity.","bonus":{"type":"crit","value":0.26}},
+{"id":507,"name":"Coral Token","rarity":"uncommon","flavor":"Brings unexpected joy to its bearer.","bonus":{"type":"gold","value":0.23}},
+{"id":508,"name":"Ruby Buckle","rarity":"uncommon","flavor":"Speaks of distant lands.","bonus":{"type":"magicFind","value":0.28}},
+{"id":509,"name":"Garnet Tusk","rarity":"uncommon","flavor":"Few would overlook its charm.","bonus":{"type":"regen","value":0.11}},
+{"id":510,"name":"Crimson Feather","rarity":"uncommon","flavor":"Quality that endures through time.","bonus":{"type":"xp","value":0.14}},
+{"id":511,"name":"Bronze Charm","rarity":"uncommon","flavor":"Quality that endures through time.","bonus":{"type":"roomSpeed","value":0.19}},
+{"id":512,"name":"Amber Scale","rarity":"uncommon","flavor":"Hints at adventures yet to come.","bonus":{"type":"hp","value":0.12}},
+{"id":513,"name":"Opal Staff","rarity":"uncommon","flavor":"Brings unexpected joy to its bearer.","bonus":{"type":"dmg","value":0.14}},
+{"id":514,"name":"Amber Gem","rarity":"uncommon","flavor":"Whispers of stories untold.","bonus":{"type":"crit","value":0.21}},
+{"id":515,"name":"Steel Medal","rarity":"uncommon","flavor":"Few would overlook its charm.","bonus":{"type":"gold","value":0.12}},
+{"id":516,"name":"Copper Amulet","rarity":"uncommon","flavor":"A treasure among common things.","bonus":{"type":"magicFind","value":0.25}},
+{"id":517,"name":"Gilded Chain","rarity":"uncommon","flavor":"Brings unexpected joy to its bearer.","bonus":{"type":"regen","value":0.21}},
+{"id":518,"name":"Copper Charm","rarity":"uncommon","flavor":"Remarkable for its elegant simplicity.","bonus":{"type":"xp","value":0.19}},
+{"id":519,"name":"Garnet Button","rarity":"uncommon","flavor":"A treasure among common things.","bonus":{"type":"roomSpeed","value":0.27}},
+{"id":520,"name":"Turquoise Earring","rarity":"uncommon","flavor":"An uncommon find indeed.","bonus":{"type":"hp","value":0.19}},
+{"id":521,"name":"Opal Disc","rarity":"uncommon","flavor":"Worth more than its weight.","bonus":{"type":"dmg","value":0.3}},
+{"id":522,"name":"Iron Amulet","rarity":"uncommon","flavor":"A treasure among common things.","bonus":{"type":"crit","value":0.19}},
+{"id":523,"name":"Opal Staff","rarity":"uncommon","flavor":"Brings unexpected joy to its bearer.","bonus":{"type":"gold","value":0.27}},
+{"id":524,"name":"Ruby Token","rarity":"uncommon","flavor":"Few would overlook its charm.","bonus":{"type":"magicFind","value":0.22}},
+{"id":525,"name":"Polished Shard","rarity":"uncommon","flavor":"Remarkable for its elegant simplicity.","bonus":{"type":"regen","value":0.3}},
+{"id":526,"name":"Emerald Ring","rarity":"uncommon","flavor":"Possesses a certain mystique.","bonus":{"type":"xp","value":0.15}},
+{"id":527,"name":"Polished Amulet","rarity":"uncommon","flavor":"Few would overlook its charm.","bonus":{"type":"roomSpeed","value":0.1}},
+{"id":528,"name":"Iron Charm","rarity":"uncommon","flavor":"Quality that endures through time.","bonus":{"type":"hp","value":0.2}},
+{"id":529,"name":"Steel Buckle","rarity":"uncommon","flavor":"Radiates quiet confidence.","bonus":{"type":"dmg","value":0.19}},
+{"id":530,"name":"Frosted Token","rarity":"uncommon","flavor":"Remarkable for its elegant simplicity.","bonus":{"type":"crit","value":0.28}},
+{"id":531,"name":"Steel Dice","rarity":"uncommon","flavor":"Few would overlook its charm.","bonus":{"type":"gold","value":0.2}},
+{"id":532,"name":"Sapphire Button","rarity":"uncommon","flavor":"Crafted by patient hands long ago.","bonus":{"type":"magicFind","value":0.3}},
+{"id":533,"name":"Garnet Bracelet","rarity":"uncommon","flavor":"Brings unexpected joy to its bearer.","bonus":{"type":"regen","value":0.15}},
+{"id":534,"name":"Onyx Locket","rarity":"uncommon","flavor":"Radiates quiet confidence.","bonus":{"type":"xp","value":0.28}},
+{"id":535,"name":"Crystal Scale","rarity":"uncommon","flavor":"Crafted by patient hands long ago.","bonus":{"type":"roomSpeed","value":0.24}},
+{"id":536,"name":"Amber Feather","rarity":"uncommon","flavor":"Whispers of stories untold.","bonus":{"type":"hp","value":0.28}},
+{"id":537,"name":"Gleaming Scroll","rarity":"uncommon","flavor":"More than meets the eye.","bonus":{"type":"dmg","value":0.12}},
+{"id":538,"name":"Golden Shard","rarity":"uncommon","flavor":"A treasure among common things.","bonus":{"type":"crit","value":0.29}},
+{"id":539,"name":"Onyx Locket","rarity":"uncommon","flavor":"Worth more than its weight.","bonus":{"type":"gold","value":0.2}},
+{"id":540,"name":"Moonstone Dice","rarity":"uncommon","flavor":"More than meets the eye.","bonus":{"type":"magicFind","value":0.18}},
+{"id":541,"name":"Quartz Coin","rarity":"uncommon","flavor":"An uncommon find indeed.","bonus":{"type":"regen","value":0.27}},
+{"id":542,"name":"Obsidian Pendant","rarity":"uncommon","flavor":"Catches the light in interesting ways.","bonus":{"type":"xp","value":0.23}},
+{"id":543,"name":"Moonstone Shard","rarity":"uncommon","flavor":"Radiates quiet confidence.","bonus":{"type":"roomSpeed","value":0.25}},
+{"id":544,"name":"Ruby Earring","rarity":"uncommon","flavor":"Brings unexpected joy to its bearer.","bonus":{"type":"hp","value":0.17}},
+{"id":545,"name":"Coral Bead","rarity":"uncommon","flavor":"Remarkable for its elegant simplicity.","bonus":{"type":"dmg","value":0.29}},
+{"id":546,"name":"Obsidian Shard","rarity":"uncommon","flavor":"Catches the light in interesting ways.","bonus":{"type":"crit","value":0.16}},
+{"id":547,"name":"Obsidian Pendant","rarity":"uncommon","flavor":"Possesses a certain mystique.","bonus":{"type":"gold","value":0.12}},
+{"id":548,"name":"Pearl Crown","rarity":"uncommon","flavor":"Quality that endures through time.","bonus":{"type":"magicFind","value":0.12}},
+{"id":549,"name":"Sapphire Pendant","rarity":"uncommon","flavor":"Crafted by patient hands long ago.","bonus":{"type":"regen","value":0.27}},
+{"id":550,"name":"Quartz Mirror","rarity":"uncommon","flavor":"Remarkable for its elegant simplicity.","bonus":{"type":"xp","value":0.23}},
+{"id":551,"name":"Opal Coin","rarity":"uncommon","flavor":"Catches the light in interesting ways.","bonus":{"type":"roomSpeed","value":0.16}},
+{"id":552,"name":"Copper Tusk","rarity":"uncommon","flavor":"Possesses a certain mystique.","bonus":{"type":"hp","value":0.18}},
+{"id":553,"name":"Quartz Dice","rarity":"uncommon","flavor":"An uncommon find indeed.","bonus":{"type":"dmg","value":0.11}},
+{"id":554,"name":"Copper Coin","rarity":"uncommon","flavor":"A treasure among common things.","bonus":{"type":"crit","value":0.26}},
+{"id":555,"name":"Crystal Staff","rarity":"uncommon","flavor":"Whispers of stories untold.","bonus":{"type":"gold","value":0.24}},
+{"id":556,"name":"Topaz Shard","rarity":"uncommon","flavor":"Hints at adventures yet to come.","bonus":{"type":"magicFind","value":0.13}},
+{"id":557,"name":"Coral Gem","rarity":"uncommon","flavor":"A treasure among common things.","bonus":{"type":"regen","value":0.13}},
+{"id":558,"name":"Sapphire Brooch","rarity":"uncommon","flavor":"Few would overlook its charm.","bonus":{"type":"xp","value":0.22}},
+{"id":559,"name":"Onyx Shard","rarity":"uncommon","flavor":"Hints at adventures yet to come.","bonus":{"type":"roomSpeed","value":0.17}},
+{"id":560,"name":"Ruby Feather","rarity":"uncommon","flavor":"More than meets the eye.","bonus":{"type":"hp","value":0.3}},
+{"id":561,"name":"Quartz Medal","rarity":"uncommon","flavor":"Few would overlook its charm.","bonus":{"type":"dmg","value":0.14}},
+{"id":562,"name":"Gilded Charm","rarity":"uncommon","flavor":"An uncommon find indeed.","bonus":{"type":"crit","value":0.14}},
+{"id":563,"name":"Turquoise Shard","rarity":"uncommon","flavor":"An uncommon find indeed.","bonus":{"type":"gold","value":0.16}},
+{"id":564,"name":"Ivory Locket","rarity":"uncommon","flavor":"Catches the light in interesting ways.","bonus":{"type":"magicFind","value":0.13}},
+{"id":565,"name":"Bronze Amulet","rarity":"uncommon","flavor":"Hints at adventures yet to come.","bonus":{"type":"regen","value":0.3}},
+{"id":566,"name":"Emerald Pendant","rarity":"uncommon","flavor":"An uncommon find indeed.","bonus":{"type":"xp","value":0.11}},
+{"id":567,"name":"Emerald Locket","rarity":"uncommon","flavor":"Worth more than its weight.","bonus":{"type":"roomSpeed","value":0.25}},
+{"id":568,"name":"Coral Crown","rarity":"uncommon","flavor":"Radiates quiet confidence.","bonus":{"type":"hp","value":0.26}},
+{"id":569,"name":"Bronze Medal","rarity":"uncommon","flavor":"Speaks of distant lands.","bonus":{"type":"dmg","value":0.27}},
+{"id":570,"name":"Opal Ring","rarity":"uncommon","flavor":"An uncommon find indeed.","bonus":{"type":"crit","value":0.22}},
+{"id":571,"name":"Pearl Disc","rarity":"uncommon","flavor":"Possesses a certain mystique.","bonus":{"type":"gold","value":0.25}},
+{"id":572,"name":"Silver Ring","rarity":"uncommon","flavor":"Whispers of stories untold.","bonus":{"type":"magicFind","value":0.13}},
+{"id":573,"name":"Copper Disc","rarity":"uncommon","flavor":"Crafted by patient hands long ago.","bonus":{"type":"regen","value":0.15}},
+{"id":574,"name":"Iron Mirror","rarity":"uncommon","flavor":"Catches the light in interesting ways.","bonus":{"type":"xp","value":0.12}},
+{"id":575,"name":"Steel Locket","rarity":"uncommon","flavor":"Few would overlook its charm.","bonus":{"type":"roomSpeed","value":0.14}},
+{"id":576,"name":"Gilded Scale","rarity":"uncommon","flavor":"Remarkable for its elegant simplicity.","bonus":{"type":"hp","value":0.26}},
+{"id":577,"name":"Obsidian Feather","rarity":"uncommon","flavor":"Possesses a certain mystique.","bonus":{"type":"dmg","value":0.3}},
+{"id":578,"name":"Iron Buckle","rarity":"uncommon","flavor":"More than meets the eye.","bonus":{"type":"crit","value":0.25}},
+{"id":579,"name":"Garnet Earring","rarity":"uncommon","flavor":"Whispers of stories untold.","bonus":{"type":"gold","value":0.1}},
+{"id":580,"name":"Turquoise Buckle","rarity":"uncommon","flavor":"Possesses a certain mystique.","bonus":{"type":"magicFind","value":0.25}},
+{"id":581,"name":"Copper Key","rarity":"uncommon","flavor":"Quality that endures through time.","bonus":{"type":"regen","value":0.25}},
+{"id":582,"name":"Moonstone Button","rarity":"uncommon","flavor":"A treasure among common things.","bonus":{"type":"xp","value":0.19}},
+{"id":583,"name":"Iron Pendant","rarity":"uncommon","flavor":"Crafted by patient hands long ago.","bonus":{"type":"roomSpeed","value":0.11}},
+{"id":584,"name":"Opal Crown","rarity":"uncommon","flavor":"Radiates quiet confidence.","bonus":{"type":"hp","value":0.28}},
+{"id":585,"name":"Ivory Medal","rarity":"uncommon","flavor":"A treasure among common things.","bonus":{"type":"dmg","value":0.2}},
+{"id":586,"name":"Emerald Chain","rarity":"uncommon","flavor":"Hints at adventures yet to come.","bonus":{"type":"crit","value":0.15}},
+{"id":587,"name":"Iron Bead","rarity":"uncommon","flavor":"Catches the light in interesting ways.","bonus":{"type":"gold","value":0.14}},
+{"id":588,"name":"Copper Charm","rarity":"uncommon","flavor":"Catches the light in interesting ways.","bonus":{"type":"magicFind","value":0.14}},
+{"id":589,"name":"Ruby Crown","rarity":"uncommon","flavor":"An uncommon find indeed.","bonus":{"type":"regen","value":0.25}},
+{"id":590,"name":"Ivory Shard","rarity":"uncommon","flavor":"Radiates quiet confidence.","bonus":{"type":"xp","value":0.28}},
+{"id":591,"name":"Iron Dice","rarity":"uncommon","flavor":"Few would overlook its charm.","bonus":{"type":"roomSpeed","value":0.26}},
+{"id":592,"name":"Emerald Locket","rarity":"uncommon","flavor":"Whispers of stories untold.","bonus":{"type":"hp","value":0.18}},
+{"id":593,"name":"Ivory Claw","rarity":"uncommon","flavor":"Few would overlook its charm.","bonus":{"type":"dmg","value":0.29}},
+{"id":594,"name":"Bronze Bracelet","rarity":"uncommon","flavor":"Crafted by patient hands long ago.","bonus":{"type":"crit","value":0.13}},
+{"id":595,"name":"Copper Crown","rarity":"uncommon","flavor":"Worth more than its weight.","bonus":{"type":"gold","value":0.29}},
+{"id":596,"name":"Gleaming Earring","rarity":"uncommon","flavor":"An uncommon find indeed.","bonus":{"type":"magicFind","value":0.22}},
+{"id":597,"name":"Obsidian Key","rarity":"uncommon","flavor":"Whispers of stories untold.","bonus":{"type":"regen","value":0.13}},
+{"id":598,"name":"Crimson Charm","rarity":"uncommon","flavor":"Few would overlook its charm.","bonus":{"type":"xp","value":0.17}},
+{"id":599,"name":"Jade Tusk","rarity":"uncommon","flavor":"Whispers of stories untold.","bonus":{"type":"roomSpeed","value":0.2}},
+{"id":600,"name":"Bronze Buckle","rarity":"uncommon","flavor":"Remarkable for its elegant simplicity.","bonus":{"type":"hp","value":0.12}},
+{"id":601,"name":"Pearl Gem","rarity":"uncommon","flavor":"Possesses a certain mystique.","bonus":{"type":"dmg","value":0.28}},
+{"id":602,"name":"Opal Tablet","rarity":"uncommon","flavor":"Possesses a certain mystique.","bonus":{"type":"crit","value":0.17}},
+{"id":603,"name":"Topaz Fang","rarity":"uncommon","flavor":"Speaks of distant lands.","bonus":{"type":"gold","value":0.11}},
+{"id":604,"name":"Frosted Crown","rarity":"uncommon","flavor":"Remarkable for its elegant simplicity.","bonus":{"type":"magicFind","value":0.19}},
+{"id":605,"name":"Pearl Medal","rarity":"uncommon","flavor":"More than meets the eye.","bonus":{"type":"regen","value":0.11}},
+{"id":606,"name":"Frosted Tusk","rarity":"uncommon","flavor":"Quality that endures through time.","bonus":{"type":"xp","value":0.28}},
+{"id":607,"name":"Bronze Fang","rarity":"uncommon","flavor":"Brings unexpected joy to its bearer.","bonus":{"type":"roomSpeed","value":0.23}},
+{"id":608,"name":"Obsidian Fang","rarity":"uncommon","flavor":"Quality that endures through time.","bonus":{"type":"hp","value":0.26}},
+{"id":609,"name":"Obsidian Pendant","rarity":"uncommon","flavor":"Few would overlook its charm.","bonus":{"type":"dmg","value":0.14}},
+{"id":610,"name":"Copper Scale","rarity":"uncommon","flavor":"Radiates quiet confidence.","bonus":{"type":"crit","value":0.29}},
+{"id":611,"name":"Crystal Earring","rarity":"uncommon","flavor":"Speaks of distant lands.","bonus":{"type":"gold","value":0.21}},
+{"id":612,"name":"Copper Scroll","rarity":"uncommon","flavor":"A treasure among common things.","bonus":{"type":"magicFind","value":0.1}},
+{"id":613,"name":"Ruby Shard","rarity":"uncommon","flavor":"Crafted by patient hands long ago.","bonus":{"type":"regen","value":0.28}},
+{"id":614,"name":"Frosted Fang","rarity":"uncommon","flavor":"Remarkable for its elegant simplicity.","bonus":{"type":"xp","value":0.14}},
+{"id":615,"name":"Copper Coin","rarity":"uncommon","flavor":"Possesses a certain mystique.","bonus":{"type":"roomSpeed","value":0.24}},
+{"id":616,"name":"Turquoise Dice","rarity":"uncommon","flavor":"Brings unexpected joy to its bearer.","bonus":{"type":"hp","value":0.15}},
+{"id":617,"name":"Iron Amulet","rarity":"uncommon","flavor":"Brings unexpected joy to its bearer.","bonus":{"type":"dmg","value":0.25}},
+{"id":618,"name":"Jade Mirror","rarity":"uncommon","flavor":"Speaks of distant lands.","bonus":{"type":"crit","value":0.11}},
+{"id":619,"name":"Crystal Coin","rarity":"uncommon","flavor":"Crafted by patient hands long ago.","bonus":{"type":"gold","value":0.28}},
+{"id":620,"name":"Jade Feather","rarity":"uncommon","flavor":"Brings unexpected joy to its bearer.","bonus":{"type":"magicFind","value":0.18}},
+{"id":621,"name":"Ivory Tusk","rarity":"uncommon","flavor":"Possesses a certain mystique.","bonus":{"type":"regen","value":0.11}},
+{"id":622,"name":"Garnet Mirror","rarity":"uncommon","flavor":"Few would overlook its charm.","bonus":{"type":"xp","value":0.2}},
+{"id":623,"name":"Obsidian Locket","rarity":"uncommon","flavor":"More than meets the eye.","bonus":{"type":"roomSpeed","value":0.3}},
+{"id":624,"name":"Topaz Bead","rarity":"uncommon","flavor":"Whispers of stories untold.","bonus":{"type":"hp","value":0.13}},
+{"id":625,"name":"Ruby Key","rarity":"uncommon","flavor":"A treasure among common things.","bonus":{"type":"dmg","value":0.26}},
+{"id":626,"name":"Pearl Button","rarity":"uncommon","flavor":"Radiates quiet confidence.","bonus":{"type":"crit","value":0.2}},
+{"id":627,"name":"Gleaming Locket","rarity":"uncommon","flavor":"Speaks of distant lands.","bonus":{"type":"gold","value":0.18}},
+{"id":628,"name":"Pearl Button","rarity":"uncommon","flavor":"Catches the light in interesting ways.","bonus":{"type":"magicFind","value":0.24}},
+{"id":629,"name":"Golden Dice","rarity":"uncommon","flavor":"Brings unexpected joy to its bearer.","bonus":{"type":"regen","value":0.15}},
+{"id":630,"name":"Topaz Amulet","rarity":"uncommon","flavor":"Speaks of distant lands.","bonus":{"type":"xp","value":0.28}},
+{"id":631,"name":"Sapphire Feather","rarity":"uncommon","flavor":"Radiates quiet confidence.","bonus":{"type":"roomSpeed","value":0.2}},
+{"id":632,"name":"Sapphire Earring","rarity":"uncommon","flavor":"A treasure among common things.","bonus":{"type":"hp","value":0.29}},
+{"id":633,"name":"Bronze Bead","rarity":"uncommon","flavor":"Worth more than its weight.","bonus":{"type":"dmg","value":0.15}},
+{"id":634,"name":"Sapphire Token","rarity":"uncommon","flavor":"An uncommon find indeed.","bonus":{"type":"crit","value":0.15}},
+{"id":635,"name":"Coral Ring","rarity":"uncommon","flavor":"Brings unexpected joy to its bearer.","bonus":{"type":"gold","value":0.23}},
+{"id":636,"name":"Crystal Bead","rarity":"uncommon","flavor":"Speaks of distant lands.","bonus":{"type":"magicFind","value":0.21}},
+{"id":637,"name":"Bronze Brooch","rarity":"uncommon","flavor":"Speaks of distant lands.","bonus":{"type":"regen","value":0.27}},
+{"id":638,"name":"Copper Token","rarity":"uncommon","flavor":"Radiates quiet confidence.","bonus":{"type":"xp","value":0.3}},
+{"id":639,"name":"Jade Gem","rarity":"uncommon","flavor":"More than meets the eye.","bonus":{"type":"roomSpeed","value":0.19}},
+{"id":640,"name":"Coral Tusk","rarity":"uncommon","flavor":"Quality that endures through time.","bonus":{"type":"hp","value":0.19}},
+{"id":641,"name":"Garnet Feather","rarity":"uncommon","flavor":"Possesses a certain mystique.","bonus":{"type":"dmg","value":0.27}},
+{"id":642,"name":"Crimson Key","rarity":"uncommon","flavor":"Few would overlook its charm.","bonus":{"type":"crit","value":0.25}},
+{"id":643,"name":"Crystal Button","rarity":"uncommon","flavor":"Worth more than its weight.","bonus":{"type":"gold","value":0.14}},
+{"id":644,"name":"Polished Crown","rarity":"uncommon","flavor":"Quality that endures through time.","bonus":{"type":"magicFind","value":0.23}},
+{"id":645,"name":"Iron Locket","rarity":"uncommon","flavor":"Possesses a certain mystique.","bonus":{"type":"regen","value":0.15}},
+{"id":646,"name":"Iron Buckle","rarity":"uncommon","flavor":"Crafted by patient hands long ago.","bonus":{"type":"xp","value":0.21}},
+{"id":647,"name":"Turquoise Mirror","rarity":"uncommon","flavor":"Catches the light in interesting ways.","bonus":{"type":"roomSpeed","value":0.3}},
+{"id":648,"name":"Golden Ring","rarity":"uncommon","flavor":"Remarkable for its elegant simplicity.","bonus":{"type":"hp","value":0.19}},
+{"id":649,"name":"Crystal Earring","rarity":"uncommon","flavor":"Whispers of stories untold.","bonus":{"type":"dmg","value":0.13}},
+{"id":650,"name":"Gilded Token","rarity":"uncommon","flavor":"Hints at adventures yet to come.","bonus":{"type":"crit","value":0.16}},
+{"id":651,"name":"Ruby Feather","rarity":"uncommon","flavor":"Whispers of stories untold.","bonus":{"type":"gold","value":0.14}},
+{"id":652,"name":"Gilded Key","rarity":"uncommon","flavor":"Remarkable for its elegant simplicity.","bonus":{"type":"magicFind","value":0.11}},
+{"id":653,"name":"Ruby Feather","rarity":"uncommon","flavor":"Remarkable for its elegant simplicity.","bonus":{"type":"regen","value":0.29}},
+{"id":654,"name":"Opal Earring","rarity":"uncommon","flavor":"Radiates quiet confidence.","bonus":{"type":"xp","value":0.17}},
+{"id":655,"name":"Opal Pendant","rarity":"uncommon","flavor":"Quality that endures through time.","bonus":{"type":"roomSpeed","value":0.18}},
+{"id":656,"name":"Polished Amulet","rarity":"uncommon","flavor":"Hints at adventures yet to come.","bonus":{"type":"hp","value":0.19}},
+{"id":657,"name":"Onyx Tablet","rarity":"uncommon","flavor":"Speaks of distant lands.","bonus":{"type":"dmg","value":0.24}},
+{"id":658,"name":"Gilded Locket","rarity":"uncommon","flavor":"Few would overlook its charm.","bonus":{"type":"crit","value":0.25}},
+{"id":659,"name":"Frosted Bracelet","rarity":"uncommon","flavor":"Worth more than its weight.","bonus":{"type":"gold","value":0.18}},
+{"id":660,"name":"Amber Pendant","rarity":"uncommon","flavor":"Radiates quiet confidence.","bonus":{"type":"magicFind","value":0.11}},
+{"id":661,"name":"Bronze Amulet","rarity":"uncommon","flavor":"Quality that endures through time.","bonus":{"type":"regen","value":0.28}},
+{"id":662,"name":"Amber Crown","rarity":"uncommon","flavor":"Crafted by patient hands long ago.","bonus":{"type":"xp","value":0.27}},
+{"id":663,"name":"Emerald Tablet","rarity":"uncommon","flavor":"Worth more than its weight.","bonus":{"type":"roomSpeed","value":0.27}},
+{"id":664,"name":"Pearl Locket","rarity":"uncommon","flavor":"More than meets the eye.","bonus":{"type":"hp","value":0.29}},
+{"id":665,"name":"Iron Scroll","rarity":"uncommon","flavor":"Hints at adventures yet to come.","bonus":{"type":"dmg","value":0.2}},
+{"id":666,"name":"Gilded Medal","rarity":"uncommon","flavor":"Speaks of distant lands.","bonus":{"type":"crit","value":0.11}},
+{"id":667,"name":"Emerald Pendant","rarity":"uncommon","flavor":"A treasure among common things.","bonus":{"type":"gold","value":0.22}},
+{"id":668,"name":"Jade Amulet","rarity":"uncommon","flavor":"Remarkable for its elegant simplicity.","bonus":{"type":"magicFind","value":0.24}},
+{"id":669,"name":"Bronze Scroll","rarity":"uncommon","flavor":"Hints at adventures yet to come.","bonus":{"type":"regen","value":0.15}},
+{"id":670,"name":"Iron Amulet","rarity":"uncommon","flavor":"Whispers of stories untold.","bonus":{"type":"xp","value":0.2}},
+{"id":671,"name":"Topaz Bracelet","rarity":"uncommon","flavor":"More than meets the eye.","bonus":{"type":"roomSpeed","value":0.25}},
+{"id":672,"name":"Copper Scroll","rarity":"uncommon","flavor":"Brings unexpected joy to its bearer.","bonus":{"type":"hp","value":0.27}},
+{"id":673,"name":"Emerald Button","rarity":"uncommon","flavor":"A treasure among common things.","bonus":{"type":"dmg","value":0.17}},
+{"id":674,"name":"Steel Tusk","rarity":"uncommon","flavor":"Catches the light in interesting ways.","bonus":{"type":"crit","value":0.24}},
+{"id":675,"name":"Ivory Mirror","rarity":"uncommon","flavor":"Few would overlook its charm.","bonus":{"type":"gold","value":0.22}},
+{"id":676,"name":"Ruby Scroll","rarity":"uncommon","flavor":"An uncommon find indeed.","bonus":{"type":"magicFind","value":0.22}},
+{"id":677,"name":"Iron Amulet","rarity":"uncommon","flavor":"Possesses a certain mystique.","bonus":{"type":"regen","value":0.22}},
+{"id":678,"name":"Turquoise Feather","rarity":"uncommon","flavor":"Worth more than its weight.","bonus":{"type":"xp","value":0.29}},
+{"id":679,"name":"Silver Charm","rarity":"uncommon","flavor":"Brings unexpected joy to its bearer.","bonus":{"type":"roomSpeed","value":0.15}},
+{"id":680,"name":"Thornweaver Ring","rarity":"rare","flavor":"A prize worthy of champions.","bonus":{"type":"hp","value":0.26}},
+{"id":681,"name":"Moonlit Dagger","rarity":"rare","flavor":"Pulses with contained majesty.","bonus":{"type":"dmg","value":0.32}},
+{"id":682,"name":"Drake Scale","rarity":"rare","flavor":"Once wielded by heroes of old.","bonus":{"type":"crit","value":0.39}},
+{"id":683,"name":"Flamecrest Shield","rarity":"rare","flavor":"Carved from stone found nowhere else.","bonus":{"type":"gold","value":0.25}},
+{"id":684,"name":"Tidecaller Horn","rarity":"rare","flavor":"Touched by forces beyond mortal ken.","bonus":{"type":"magicFind","value":0.26}},
+{"id":685,"name":"Frostbane Blade","rarity":"rare","flavor":"Carries the essence of ancient power.","bonus":{"type":"regen","value":0.32}},
+{"id":686,"name":"Shadowveil Cloak","rarity":"rare","flavor":"A prize worthy of champions.","bonus":{"type":"xp","value":0.21}},
+{"id":687,"name":"Starlight Amulet","rarity":"rare","flavor":"A prize worthy of champions.","bonus":{"type":"roomSpeed","value":0.25}},
+{"id":688,"name":"Ironwood Staff","rarity":"rare","flavor":"Touched by forces beyond mortal ken.","bonus":{"type":"hp","value":0.45}},
+{"id":689,"name":"Luminous Pearl","rarity":"rare","flavor":"Blessed by forgotten magics.","bonus":{"type":"dmg","value":0.48}},
+{"id":690,"name":"Rune Tablet","rarity":"rare","flavor":"Once wielded by heroes of old.","bonus":{"type":"crit","value":0.43}},
+{"id":691,"name":"Winged Helm","rarity":"rare","flavor":"Carries the essence of ancient power.","bonus":{"type":"gold","value":0.31}},
+{"id":692,"name":"Zephyr Cape","rarity":"rare","flavor":"Bears the mark of a master craftsman.","bonus":{"type":"magicFind","value":0.27}},
+{"id":693,"name":"Basilisk Eye","rarity":"rare","flavor":"Blessed by forgotten magics.","bonus":{"type":"regen","value":0.26}},
+{"id":694,"name":"Siren Shell","rarity":"rare","flavor":"A prize worthy of champions.","bonus":{"type":"xp","value":0.36}},
+{"id":695,"name":"Wraith Bone","rarity":"rare","flavor":"A prize worthy of champions.","bonus":{"type":"roomSpeed","value":0.41}},
+{"id":696,"name":"Raven Crown","rarity":"rare","flavor":"Said to bond with noble souls.","bonus":{"type":"hp","value":0.36}},
+{"id":697,"name":"Sunburst Medal","rarity":"rare","flavor":"Imbued with purpose and destiny.","bonus":{"type":"dmg","value":0.25}},
+{"id":698,"name":"Crystal Prism","rarity":"rare","flavor":"Its power grows with use.","bonus":{"type":"crit","value":0.49}},
+{"id":699,"name":"Void Trinket","rarity":"rare","flavor":"Sings with inner light.","bonus":{"type":"gold","value":0.39}},
+{"id":700,"name":"Mirage Ring","rarity":"rare","flavor":"Its power grows with use.","bonus":{"type":"magicFind","value":0.41}},
+{"id":701,"name":"Ethereal Feather","rarity":"rare","flavor":"Once wielded by heroes of old.","bonus":{"type":"regen","value":0.22}},
+{"id":702,"name":"Worldstone Fragment","rarity":"rare","flavor":"Imbued with purpose and destiny.","bonus":{"type":"xp","value":0.23}},
+{"id":703,"name":"Shard of Purpose","rarity":"rare","flavor":"Said to bond with noble souls.","bonus":{"type":"roomSpeed","value":0.45}},
+{"id":704,"name":"Veil Charm","rarity":"rare","flavor":"Bears the mark of a master craftsman.","bonus":{"type":"hp","value":0.42}},
+{"id":705,"name":"Beacon Stone","rarity":"rare","flavor":"Blessed by forgotten magics.","bonus":{"type":"dmg","value":0.42}},
+{"id":706,"name":"Songbird Locket","rarity":"rare","flavor":"Carved from stone found nowhere else.","bonus":{"type":"crit","value":0.43}},
+{"id":707,"name":"Temporal Coin","rarity":"rare","flavor":"Imbued with purpose and destiny.","bonus":{"type":"gold","value":0.37}},
+{"id":708,"name":"Rift Shard","rarity":"rare","flavor":"Named in songs of conquest.","bonus":{"type":"magicFind","value":0.38}},
+{"id":709,"name":"Echoing Bell","rarity":"rare","flavor":"Touched by forces beyond mortal ken.","bonus":{"type":"regen","value":0.39}},
+{"id":710,"name":"Nightshade Vial","rarity":"rare","flavor":"Said to bond with noble souls.","bonus":{"type":"xp","value":0.41}},
+{"id":711,"name":"Ironbark Staff","rarity":"rare","flavor":"Touched by forces beyond mortal ken.","bonus":{"type":"roomSpeed","value":0.28}},
+{"id":712,"name":"Serpent Crown","rarity":"rare","flavor":"Said to bond with noble souls.","bonus":{"type":"hp","value":0.4}},
+{"id":713,"name":"Elven Ring","rarity":"rare","flavor":"Sings with inner light.","bonus":{"type":"dmg","value":0.29}},
+{"id":714,"name":"Mystic Orb","rarity":"rare","flavor":"Legends speak of its creation.","bonus":{"type":"crit","value":0.46}},
+{"id":715,"name":"Fireborn Clasp","rarity":"rare","flavor":"Once wielded by heroes of old.","bonus":{"type":"gold","value":0.21}},
+{"id":716,"name":"Twilight Crown","rarity":"rare","flavor":"Blessed by forgotten magics.","bonus":{"type":"magicFind","value":0.34}},
+{"id":717,"name":"Granite Fist","rarity":"rare","flavor":"Carved from stone found nowhere else.","bonus":{"type":"regen","value":0.23}},
+{"id":718,"name":"Starfire Gem","rarity":"rare","flavor":"A prize worthy of champions.","bonus":{"type":"xp","value":0.41}},
+{"id":719,"name":"Dragonscale Plate","rarity":"rare","flavor":"Said to bond with noble souls.","bonus":{"type":"roomSpeed","value":0.46}},
+{"id":720,"name":"Phoenixfeather Crest","rarity":"rare","flavor":"Carved from stone found nowhere else.","bonus":{"type":"hp","value":0.37}},
+{"id":721,"name":"Shadowmeld Cape","rarity":"rare","flavor":"Touched by forces beyond mortal ken.","bonus":{"type":"dmg","value":0.28}},
+{"id":722,"name":"Sunburst Pendant","rarity":"rare","flavor":"Bears the mark of a master craftsman.","bonus":{"type":"crit","value":0.4}},
+{"id":723,"name":"Moonwhisper Locket","rarity":"rare","flavor":"Carries the essence of ancient power.","bonus":{"type":"gold","value":0.22}},
+{"id":724,"name":"Starfall Scepter","rarity":"rare","flavor":"Carries the essence of ancient power.","bonus":{"type":"magicFind","value":0.5}},
+{"id":725,"name":"Willbreaker Mace","rarity":"rare","flavor":"Bears the mark of a master craftsman.","bonus":{"type":"regen","value":0.49}},
+{"id":726,"name":"Mindshatter Crystal","rarity":"rare","flavor":"Blessed by forgotten magics.","bonus":{"type":"xp","value":0.45}},
+{"id":727,"name":"Soulfang Scythe","rarity":"rare","flavor":"Legends speak of its creation.","bonus":{"type":"roomSpeed","value":0.42}},
+{"id":728,"name":"Lifedrain Charm","rarity":"rare","flavor":"Named in songs of conquest.","bonus":{"type":"hp","value":0.35}},
+{"id":729,"name":"Boneweaver Ring","rarity":"rare","flavor":"Sings with inner light.","bonus":{"type":"dmg","value":0.27}},
+{"id":730,"name":"Marrow Key","rarity":"rare","flavor":"Touched by forces beyond mortal ken.","bonus":{"type":"crit","value":0.32}},
+{"id":731,"name":"Voidstep Boots","rarity":"rare","flavor":"Legends speak of its creation.","bonus":{"type":"gold","value":0.48}},
+{"id":732,"name":"Swiftblade Sword","rarity":"rare","flavor":"Legends speak of its creation.","bonus":{"type":"magicFind","value":0.28}},
+{"id":733,"name":"Pierceshot Arrow","rarity":"rare","flavor":"Bears the mark of a master craftsman.","bonus":{"type":"regen","value":0.43}},
+{"id":734,"name":"Warlord Helm","rarity":"rare","flavor":"Its power grows with use.","bonus":{"type":"xp","value":0.27}},
+{"id":735,"name":"Sage Wisdom","rarity":"rare","flavor":"Carries the essence of ancient power.","bonus":{"type":"roomSpeed","value":0.47}},
+{"id":736,"name":"Ranger Mark","rarity":"rare","flavor":"Bears runes of power and protection.","bonus":{"type":"hp","value":0.37}},
+{"id":737,"name":"Paladin Duty","rarity":"rare","flavor":"Touched by forces beyond mortal ken.","bonus":{"type":"dmg","value":0.42}},
+{"id":738,"name":"Rogue Gambit","rarity":"rare","flavor":"Named in songs of conquest.","bonus":{"type":"crit","value":0.24}},
+{"id":739,"name":"Mage Focus","rarity":"rare","flavor":"Blessed by forgotten magics.","bonus":{"type":"gold","value":0.41}},
+{"id":740,"name":"Warrior Pride","rarity":"rare","flavor":"A prize worthy of champions.","bonus":{"type":"magicFind","value":0.27}},
+{"id":741,"name":"Cleric Blessing","rarity":"rare","flavor":"Named in songs of conquest.","bonus":{"type":"regen","value":0.28}},
+{"id":742,"name":"Bard Melody","rarity":"rare","flavor":"Pulses with contained majesty.","bonus":{"type":"xp","value":0.43}},
+{"id":743,"name":"Merchant Fortune","rarity":"rare","flavor":"Once wielded by heroes of old.","bonus":{"type":"roomSpeed","value":0.22}},
+{"id":744,"name":"Scholar Journal","rarity":"rare","flavor":"Pulses with contained majesty.","bonus":{"type":"hp","value":0.25}},
+{"id":745,"name":"Flamecrest Helm","rarity":"rare","flavor":"Legends speak of its creation.","bonus":{"type":"dmg","value":0.43}},
+{"id":746,"name":"Wraithbone Hilt","rarity":"rare","flavor":"Carved from stone found nowhere else.","bonus":{"type":"crit","value":0.3}},
+{"id":747,"name":"Stormglass Lens","rarity":"rare","flavor":"Said to bond with noble souls.","bonus":{"type":"gold","value":0.34}},
+{"id":748,"name":"Shadowborn Clasp","rarity":"rare","flavor":"Imbued with purpose and destiny.","bonus":{"type":"magicFind","value":0.43}},
+{"id":749,"name":"Starfire Ring","rarity":"rare","flavor":"Carries the essence of ancient power.","bonus":{"type":"regen","value":0.3}},
+{"id":750,"name":"Veilstone Crown","rarity":"rare","flavor":"Carved from stone found nowhere else.","bonus":{"type":"xp","value":0.44}},
+{"id":751,"name":"Frostwhisper Ring","rarity":"rare","flavor":"Its power grows with use.","bonus":{"type":"roomSpeed","value":0.44}},
+{"id":752,"name":"Thornveil Mantle","rarity":"rare","flavor":"Carved from stone found nowhere else.","bonus":{"type":"hp","value":0.36}},
+{"id":753,"name":"Ebonheart Dagger","rarity":"rare","flavor":"Touched by forces beyond mortal ken.","bonus":{"type":"dmg","value":0.44}},
+{"id":754,"name":"Luminous Scepter","rarity":"rare","flavor":"Bears runes of power and protection.","bonus":{"type":"crit","value":0.43}},
+{"id":755,"name":"Void Pendant","rarity":"rare","flavor":"Bears the mark of a master craftsman.","bonus":{"type":"gold","value":0.41}},
+{"id":756,"name":"Drakmourne Shield","rarity":"rare","flavor":"Its power grows with use.","bonus":{"type":"magicFind","value":0.29}},
+{"id":757,"name":"Sunburst Helm","rarity":"rare","flavor":"Carved from stone found nowhere else.","bonus":{"type":"regen","value":0.33}},
+{"id":758,"name":"Silvershard Bow","rarity":"rare","flavor":"Touched by forces beyond mortal ken.","bonus":{"type":"xp","value":0.46}},
+{"id":759,"name":"Darkpulse Cloak","rarity":"rare","flavor":"Blessed by forgotten magics.","bonus":{"type":"roomSpeed","value":0.49}},
+{"id":760,"name":"Wildthorn Axe","rarity":"rare","flavor":"Touched by forces beyond mortal ken.","bonus":{"type":"hp","value":0.25}},
+{"id":761,"name":"Skyforge Gauntlets","rarity":"rare","flavor":"Blessed by forgotten magics.","bonus":{"type":"dmg","value":0.47}},
+{"id":762,"name":"Moonwhisper Robe","rarity":"rare","flavor":"Imbued with purpose and destiny.","bonus":{"type":"crit","value":0.33}},
+{"id":763,"name":"Nethersong Lyre","rarity":"rare","flavor":"Its power grows with use.","bonus":{"type":"gold","value":0.46}},
+{"id":764,"name":"Stoneheart Talisman","rarity":"rare","flavor":"Pulses with contained majesty.","bonus":{"type":"magicFind","value":0.5}},
+{"id":765,"name":"Crystalbrand Sword","rarity":"rare","flavor":"Once wielded by heroes of old.","bonus":{"type":"regen","value":0.4}},
+{"id":766,"name":"Deathbane Ring","rarity":"rare","flavor":"Blessed by forgotten magics.","bonus":{"type":"xp","value":0.48}},
+{"id":767,"name":"Lifespark Thorn","rarity":"rare","flavor":"Once wielded by heroes of old.","bonus":{"type":"roomSpeed","value":0.36}},
+{"id":768,"name":"Soultide Charm","rarity":"rare","flavor":"Blessed by forgotten magics.","bonus":{"type":"hp","value":0.4}},
+{"id":769,"name":"Rimebound Staff","rarity":"rare","flavor":"Blessed by forgotten magics.","bonus":{"type":"dmg","value":0.28}},
+{"id":770,"name":"Ghostpulse Amulet","rarity":"rare","flavor":"Blessed by forgotten magics.","bonus":{"type":"crit","value":0.2}},
+{"id":771,"name":"Starwatch Chain","rarity":"rare","flavor":"Touched by forces beyond mortal ken.","bonus":{"type":"gold","value":0.23}},
+{"id":772,"name":"Darkwhisper Mask","rarity":"rare","flavor":"Named in songs of conquest.","bonus":{"type":"magicFind","value":0.39}},
+{"id":773,"name":"Lightningborn Spear","rarity":"rare","flavor":"Carved from stone found nowhere else.","bonus":{"type":"regen","value":0.42}},
+{"id":774,"name":"Songweaver Harp","rarity":"rare","flavor":"Named in songs of conquest.","bonus":{"type":"xp","value":0.43}},
+{"id":775,"name":"Voidstep Greaves","rarity":"rare","flavor":"Said to bond with noble souls.","bonus":{"type":"roomSpeed","value":0.22}},
+{"id":776,"name":"Mistborn Veil","rarity":"rare","flavor":"A prize worthy of champions.","bonus":{"type":"hp","value":0.3}},
+{"id":777,"name":"Zephyrwind Boots","rarity":"rare","flavor":"Touched by forces beyond mortal ken.","bonus":{"type":"dmg","value":0.37}},
+{"id":778,"name":"Emberstrike Hammer","rarity":"rare","flavor":"Sings with inner light.","bonus":{"type":"crit","value":0.22}},
+{"id":779,"name":"Nightbloom Circlet","rarity":"rare","flavor":"Carved from stone found nowhere else.","bonus":{"type":"gold","value":0.31}},
+{"id":780,"name":"Tidewalker Boots","rarity":"rare","flavor":"Its power grows with use.","bonus":{"type":"magicFind","value":0.48}},
+{"id":781,"name":"Stormcaller Staff","rarity":"rare","flavor":"Its power grows with use.","bonus":{"type":"regen","value":0.21}},
+{"id":782,"name":"Dawnfire Pendant","rarity":"rare","flavor":"Imbued with purpose and destiny.","bonus":{"type":"xp","value":0.48}},
+{"id":783,"name":"Shadowfrost Blade","rarity":"rare","flavor":"Said to bond with noble souls.","bonus":{"type":"roomSpeed","value":0.37}},
+{"id":784,"name":"Moonveil Shroud","rarity":"rare","flavor":"Blessed by forgotten magics.","bonus":{"type":"hp","value":0.46}},
+{"id":785,"name":"Starwhisper Chain","rarity":"rare","flavor":"Named in songs of conquest.","bonus":{"type":"dmg","value":0.45}},
+{"id":786,"name":"Ironheart Buckle","rarity":"rare","flavor":"Bears the mark of a master craftsman.","bonus":{"type":"crit","value":0.31}},
+{"id":787,"name":"Dreamweaver Ring","rarity":"rare","flavor":"A prize worthy of champions.","bonus":{"type":"gold","value":0.23}},
+{"id":788,"name":"Flamespire Crown","rarity":"rare","flavor":"Bears runes of power and protection.","bonus":{"type":"magicFind","value":0.39}},
+{"id":789,"name":"Frostshatter Orb","rarity":"rare","flavor":"A prize worthy of champions.","bonus":{"type":"regen","value":0.29}},
+{"id":790,"name":"Voidborn Clasp","rarity":"rare","flavor":"Said to bond with noble souls.","bonus":{"type":"xp","value":0.35}},
+{"id":791,"name":"Thunderstrike Bow","rarity":"rare","flavor":"Carved from stone found nowhere else.","bonus":{"type":"roomSpeed","value":0.42}},
+{"id":792,"name":"Venomfang Dagger","rarity":"rare","flavor":"Imbued with purpose and destiny.","bonus":{"type":"hp","value":0.32}},
+{"id":793,"name":"Spiritbind Amulet","rarity":"rare","flavor":"A prize worthy of champions.","bonus":{"type":"dmg","value":0.28}},
+{"id":794,"name":"Earthshaker Helm","rarity":"rare","flavor":"Named in songs of conquest.","bonus":{"type":"crit","value":0.41}},
+{"id":795,"name":"Skyrender Cape","rarity":"rare","flavor":"Legends speak of its creation.","bonus":{"type":"gold","value":0.49}},
+{"id":796,"name":"Dawnbreak Sword","rarity":"rare","flavor":"A prize worthy of champions.","bonus":{"type":"magicFind","value":0.35}},
+{"id":797,"name":"Nightfall Medallion","rarity":"rare","flavor":"Imbued with purpose and destiny.","bonus":{"type":"regen","value":0.41}},
+{"id":798,"name":"Tempest Gauntlet","rarity":"rare","flavor":"Sings with inner light.","bonus":{"type":"xp","value":0.41}},
+{"id":799,"name":"Solaris Ring","rarity":"rare","flavor":"Bears the mark of a master craftsman.","bonus":{"type":"roomSpeed","value":0.21}},
+{"id":800,"name":"Stormveil Cloak","rarity":"rare","flavor":"Named in songs of conquest.","bonus":{"type":"hp","value":0.33}},
+{"id":801,"name":"Moonshard Pendant","rarity":"rare","flavor":"Bears the mark of a master craftsman.","bonus":{"type":"dmg","value":0.25}},
+{"id":802,"name":"Firestorm Bracers","rarity":"rare","flavor":"Legends speak of its creation.","bonus":{"type":"crit","value":0.25}},
+{"id":803,"name":"Glacial Tear","rarity":"rare","flavor":"Blessed by forgotten magics.","bonus":{"type":"gold","value":0.31}},
+{"id":804,"name":"Windrunner Boots","rarity":"rare","flavor":"A prize worthy of champions.","bonus":{"type":"magicFind","value":0.21}},
+{"id":805,"name":"Shadowstep Cape","rarity":"rare","flavor":"Said to bond with noble souls.","bonus":{"type":"regen","value":0.3}},
+{"id":806,"name":"Starborn Shield","rarity":"rare","flavor":"Touched by forces beyond mortal ken.","bonus":{"type":"xp","value":0.41}},
+{"id":807,"name":"Voidwalker Ring","rarity":"rare","flavor":"Legends speak of its creation.","bonus":{"type":"roomSpeed","value":0.4}},
+{"id":808,"name":"Thunderpeak Hammer","rarity":"rare","flavor":"Pulses with contained majesty.","bonus":{"type":"hp","value":0.49}},
+{"id":809,"name":"Flameheart Gem","rarity":"rare","flavor":"Imbued with purpose and destiny.","bonus":{"type":"dmg","value":0.34}},
+{"id":810,"name":"Frostbloom Crystal","rarity":"rare","flavor":"Carved from stone found nowhere else.","bonus":{"type":"crit","value":0.38}},
+{"id":811,"name":"Nightsong Harp","rarity":"rare","flavor":"Touched by forces beyond mortal ken.","bonus":{"type":"gold","value":0.47}},
+{"id":812,"name":"Dawnstar Pendant","rarity":"rare","flavor":"Carved from stone found nowhere else.","bonus":{"type":"magicFind","value":0.25}},
+{"id":813,"name":"Stormweaver Staff","rarity":"rare","flavor":"Legends speak of its creation.","bonus":{"type":"regen","value":0.26}},
+{"id":814,"name":"Moonfire Amulet","rarity":"rare","flavor":"Pulses with contained majesty.","bonus":{"type":"xp","value":0.22}},
+{"id":815,"name":"Ironveil Helm","rarity":"rare","flavor":"Touched by forces beyond mortal ken.","bonus":{"type":"roomSpeed","value":0.42}},
+{"id":816,"name":"Crystalhorn Ring","rarity":"rare","flavor":"Bears runes of power and protection.","bonus":{"type":"hp","value":0.46}},
+{"id":817,"name":"Shadowmist Cloak","rarity":"rare","flavor":"Bears the mark of a master craftsman.","bonus":{"type":"dmg","value":0.34}},
+{"id":818,"name":"Starforge Bracers","rarity":"rare","flavor":"Imbued with purpose and destiny.","bonus":{"type":"crit","value":0.37}},
+{"id":819,"name":"Voidpulse Orb","rarity":"rare","flavor":"A prize worthy of champions.","bonus":{"type":"gold","value":0.33}},
+{"id":820,"name":"Thunderclap Mace","rarity":"rare","flavor":"Pulses with contained majesty.","bonus":{"type":"magicFind","value":0.34}},
+{"id":821,"name":"Flamewing Cape","rarity":"rare","flavor":"Pulses with contained majesty.","bonus":{"type":"regen","value":0.46}},
+{"id":822,"name":"Frostwind Staff","rarity":"rare","flavor":"Carries the essence of ancient power.","bonus":{"type":"xp","value":0.39}},
+{"id":823,"name":"Nightshade Crown","rarity":"rare","flavor":"A prize worthy of champions.","bonus":{"type":"roomSpeed","value":0.23}},
+{"id":824,"name":"Dawnfire Ring","rarity":"rare","flavor":"Imbued with purpose and destiny.","bonus":{"type":"hp","value":0.44}},
+{"id":825,"name":"Stormborn Blade","rarity":"rare","flavor":"Legends speak of its creation.","bonus":{"type":"dmg","value":0.38}},
+{"id":826,"name":"Moonwhisper Crown","rarity":"rare","flavor":"Once wielded by heroes of old.","bonus":{"type":"crit","value":0.35}},
+{"id":827,"name":"Ironbloom Shield","rarity":"rare","flavor":"Carries the essence of ancient power.","bonus":{"type":"gold","value":0.45}},
+{"id":828,"name":"Crystalveil Pendant","rarity":"rare","flavor":"A prize worthy of champions.","bonus":{"type":"magicFind","value":0.4}},
+{"id":829,"name":"Shadowpeak Helm","rarity":"rare","flavor":"Legends speak of its creation.","bonus":{"type":"regen","value":0.28}},
+{"id":830,"name":"Starweaver Ring","rarity":"rare","flavor":"Pulses with contained majesty.","bonus":{"type":"xp","value":0.35}},
+{"id":831,"name":"Voidmist Cloak","rarity":"rare","flavor":"Blessed by forgotten magics.","bonus":{"type":"roomSpeed","value":0.31}},
+{"id":832,"name":"Thunderveil Staff","rarity":"rare","flavor":"Legends speak of its creation.","bonus":{"type":"hp","value":0.29}},
+{"id":833,"name":"Flameborn Amulet","rarity":"rare","flavor":"Carved from stone found nowhere else.","bonus":{"type":"dmg","value":0.35}},
+{"id":834,"name":"Frostfire Ring","rarity":"rare","flavor":"Legends speak of its creation.","bonus":{"type":"crit","value":0.41}},
+{"id":835,"name":"Nightpeak Crown","rarity":"rare","flavor":"Sings with inner light.","bonus":{"type":"gold","value":0.41}},
+{"id":836,"name":"Thornweaver Ring V","rarity":"rare","flavor":"Bears the mark of a master craftsman.","bonus":{"type":"magicFind","value":0.27}},
+{"id":837,"name":"Moonlit Dagger III","rarity":"rare","flavor":"Bears runes of power and protection.","bonus":{"type":"regen","value":0.4}},
+{"id":838,"name":"Drake Scale III","rarity":"rare","flavor":"Legends speak of its creation.","bonus":{"type":"xp","value":0.24}},
+{"id":839,"name":"Flamecrest Shield IV","rarity":"rare","flavor":"Carries the essence of ancient power.","bonus":{"type":"roomSpeed","value":0.25}},
+{"id":840,"name":"Tidecaller Horn V","rarity":"rare","flavor":"Legends speak of its creation.","bonus":{"type":"hp","value":0.36}},
+{"id":841,"name":"Frostbane Blade V","rarity":"rare","flavor":"A prize worthy of champions.","bonus":{"type":"dmg","value":0.47}},
+{"id":842,"name":"Shadowveil Cloak V","rarity":"rare","flavor":"Pulses with contained majesty.","bonus":{"type":"crit","value":0.28}},
+{"id":843,"name":"Starlight Amulet II","rarity":"rare","flavor":"Bears runes of power and protection.","bonus":{"type":"gold","value":0.28}},
+{"id":844,"name":"Ironwood Staff IV","rarity":"rare","flavor":"Blessed by forgotten magics.","bonus":{"type":"magicFind","value":0.41}},
+{"id":845,"name":"Luminous Pearl III","rarity":"rare","flavor":"Bears the mark of a master craftsman.","bonus":{"type":"regen","value":0.31}},
+{"id":846,"name":"Rune Tablet III","rarity":"rare","flavor":"Blessed by forgotten magics.","bonus":{"type":"xp","value":0.2}},
+{"id":847,"name":"Winged Helm II","rarity":"rare","flavor":"Carries the essence of ancient power.","bonus":{"type":"roomSpeed","value":0.34}},
+{"id":848,"name":"Zephyr Cape V","rarity":"rare","flavor":"Legends speak of its creation.","bonus":{"type":"hp","value":0.33}},
+{"id":849,"name":"Basilisk Eye III","rarity":"rare","flavor":"Imbued with purpose and destiny.","bonus":{"type":"dmg","value":0.45}},
+{"id":850,"name":"Stormcaller Gauntlet","rarity":"epic","flavor":"Carries the weight of ages.","bonus":{"type":"hp","value":0.37}},
+{"id":851,"name":"Voidstone Amulet","rarity":"epic","flavor":"The air trembles in its presence.","bonus":{"type":"dmg","value":0.73}},
+{"id":852,"name":"Titan Tooth","rarity":"epic","flavor":"Its mere presence changes the world.","bonus":{"type":"crit","value":0.63}},
+{"id":853,"name":"Phoenix Plume","rarity":"epic","flavor":"Bends the laws of nature.","bonus":{"type":"gold","value":0.46}},
+{"id":854,"name":"Inferno Core","rarity":"epic","flavor":"An instrument of fate itself.","bonus":{"type":"magicFind","value":0.65}},
+{"id":855,"name":"Crown of Sorrows","rarity":"epic","flavor":"Its mere presence changes the world.","bonus":{"type":"regen","value":0.5}},
+{"id":856,"name":"Abyssal Pearl","rarity":"epic","flavor":"Speaks to something primal within.","bonus":{"type":"xp","value":0.55}},
+{"id":857,"name":"Sentinel Blade","rarity":"epic","flavor":"Speaks to something primal within.","bonus":{"type":"roomSpeed","value":0.56}},
+{"id":858,"name":"Veil of Whispers","rarity":"epic","flavor":"Commands the respect of kings.","bonus":{"type":"hp","value":0.48}},
+{"id":859,"name":"Soulstone Shard","rarity":"epic","flavor":"Defies explanation or reason.","bonus":{"type":"dmg","value":0.32}},
+{"id":860,"name":"Twilight Aegis","rarity":"epic","flavor":"Bound by oaths of power eternal.","bonus":{"type":"crit","value":0.68}},
+{"id":861,"name":"Crimson Oath","rarity":"epic","flavor":"The air trembles in its presence.","bonus":{"type":"gold","value":0.36}},
+{"id":862,"name":"Monarch Mantle","rarity":"epic","flavor":"Shines with the light of a dying star.","bonus":{"type":"magicFind","value":0.67}},
+{"id":863,"name":"Oblivion Lens","rarity":"epic","flavor":"The air trembles in its presence.","bonus":{"type":"regen","value":0.42}},
+{"id":864,"name":"Eternal Flame","rarity":"epic","flavor":"Commands the respect of kings.","bonus":{"type":"xp","value":0.75}},
+{"id":865,"name":"Dread Sovereign","rarity":"epic","flavor":"Shines with the light of a dying star.","bonus":{"type":"roomSpeed","value":0.52}},
+{"id":866,"name":"Celestial Tear","rarity":"epic","flavor":"Carries the weight of ages.","bonus":{"type":"hp","value":0.47}},
+{"id":867,"name":"Chained Destiny","rarity":"epic","flavor":"Embodies the will of its maker.","bonus":{"type":"dmg","value":0.39}},
+{"id":868,"name":"Forsaken Oath","rarity":"epic","flavor":"Its mere presence changes the world.","bonus":{"type":"crit","value":0.47}},
+{"id":869,"name":"Treachery Dagger","rarity":"epic","flavor":"An instrument of fate itself.","bonus":{"type":"gold","value":0.68}},
+{"id":870,"name":"Glacial Heart","rarity":"epic","flavor":"Embodies the will of its maker.","bonus":{"type":"magicFind","value":0.6}},
+{"id":871,"name":"Vortex Gauntlet","rarity":"epic","flavor":"Bound by oaths of power eternal.","bonus":{"type":"regen","value":0.39}},
+{"id":872,"name":"Earthquake Mace","rarity":"epic","flavor":"Shines with the light of a dying star.","bonus":{"type":"xp","value":0.38}},
+{"id":873,"name":"Ashborne Cloak","rarity":"epic","flavor":"Commands the respect of kings.","bonus":{"type":"roomSpeed","value":0.64}},
+{"id":874,"name":"Celestial Blade","rarity":"epic","flavor":"Speaks to something primal within.","bonus":{"type":"hp","value":0.61}},
+{"id":875,"name":"Cursebane Amulet","rarity":"epic","flavor":"Bound by oaths of power eternal.","bonus":{"type":"dmg","value":0.72}},
+{"id":876,"name":"Lifebinder Talisman","rarity":"epic","flavor":"Bends the laws of nature.","bonus":{"type":"crit","value":0.71}},
+{"id":877,"name":"Deathward Charm","rarity":"epic","flavor":"Its mere presence changes the world.","bonus":{"type":"gold","value":0.8}},
+{"id":878,"name":"Damnation Scepter","rarity":"epic","flavor":"Shapes destiny around itself.","bonus":{"type":"magicFind","value":0.33}},
+{"id":879,"name":"Redemption Staff","rarity":"epic","flavor":"An instrument of fate itself.","bonus":{"type":"regen","value":0.73}},
+{"id":880,"name":"Prophecy Stone","rarity":"epic","flavor":"Even gods take notice.","bonus":{"type":"xp","value":0.58}},
+{"id":881,"name":"Sanctuary Ring","rarity":"epic","flavor":"Its mere presence changes the world.","bonus":{"type":"roomSpeed","value":0.32}},
+{"id":882,"name":"Wrathful Scythe","rarity":"epic","flavor":"Even gods take notice.","bonus":{"type":"hp","value":0.56}},
+{"id":883,"name":"Maelstrom Bow","rarity":"epic","flavor":"Worth kingdoms in gold.","bonus":{"type":"dmg","value":0.46}},
+{"id":884,"name":"Leviathan Scales","rarity":"epic","flavor":"Shines with the light of a dying star.","bonus":{"type":"crit","value":0.57}},
+{"id":885,"name":"Eclipsed Fang","rarity":"epic","flavor":"Bound by oaths of power eternal.","bonus":{"type":"gold","value":0.69}},
+{"id":886,"name":"Mindshatter Helm","rarity":"epic","flavor":"Its mere presence changes the world.","bonus":{"type":"magicFind","value":0.72}},
+{"id":887,"name":"Soulreaver Blade","rarity":"epic","flavor":"Shines with the light of a dying star.","bonus":{"type":"regen","value":0.78}},
+{"id":888,"name":"Timekeeper Eye","rarity":"epic","flavor":"Embodies the will of its maker.","bonus":{"type":"xp","value":0.38}},
+{"id":889,"name":"Deathless Crown","rarity":"epic","flavor":"Its mere presence changes the world.","bonus":{"type":"roomSpeed","value":0.33}},
+{"id":890,"name":"Infernal Grasp","rarity":"epic","flavor":"Shines with the light of a dying star.","bonus":{"type":"hp","value":0.45}},
+{"id":891,"name":"Celestial Mantle","rarity":"epic","flavor":"Shines with the light of a dying star.","bonus":{"type":"dmg","value":0.61}},
+{"id":892,"name":"Oblivion Whisper","rarity":"epic","flavor":"Its mere presence changes the world.","bonus":{"type":"crit","value":0.34}},
+{"id":893,"name":"Void Piercer","rarity":"epic","flavor":"Bends the laws of nature.","bonus":{"type":"gold","value":0.74}},
+{"id":894,"name":"Starfury Gauntlets","rarity":"epic","flavor":"Its creation shook the very heavens.","bonus":{"type":"magicFind","value":0.43}},
+{"id":895,"name":"Dreadmoon Sickle","rarity":"epic","flavor":"Speaks to something primal within.","bonus":{"type":"regen","value":0.49}},
+{"id":896,"name":"Infinite Reach","rarity":"epic","flavor":"Bends the laws of nature.","bonus":{"type":"xp","value":0.58}},
+{"id":897,"name":"Chaos Anchor","rarity":"epic","flavor":"An instrument of fate itself.","bonus":{"type":"roomSpeed","value":0.43}},
+{"id":898,"name":"Eternal Flame Scepter","rarity":"epic","flavor":"Carries the weight of ages.","bonus":{"type":"hp","value":0.36}},
+{"id":899,"name":"Nightbinder Cloak","rarity":"epic","flavor":"Its mere presence changes the world.","bonus":{"type":"dmg","value":0.77}},
+{"id":900,"name":"Skyrender Lance","rarity":"epic","flavor":"Speaks to something primal within.","bonus":{"type":"crit","value":0.38}},
+{"id":901,"name":"Shadowmeld Raiment","rarity":"epic","flavor":"Bends the laws of nature.","bonus":{"type":"gold","value":0.55}},
+{"id":902,"name":"Lifewell Chalice","rarity":"epic","flavor":"Carries the weight of ages.","bonus":{"type":"magicFind","value":0.37}},
+{"id":903,"name":"Worldrend Maul","rarity":"epic","flavor":"Its creation shook the very heavens.","bonus":{"type":"regen","value":0.37}},
+{"id":904,"name":"Stormbreak Aegis","rarity":"epic","flavor":"An instrument of fate itself.","bonus":{"type":"xp","value":0.33}},
+{"id":905,"name":"Nethermoon Chalice","rarity":"epic","flavor":"Carries the weight of ages.","bonus":{"type":"roomSpeed","value":0.54}},
+{"id":906,"name":"Dawnbreaker Shield","rarity":"epic","flavor":"An instrument of fate itself.","bonus":{"type":"hp","value":0.56}},
+{"id":907,"name":"Abyssal Core","rarity":"epic","flavor":"Bound by oaths of power eternal.","bonus":{"type":"dmg","value":0.52}},
+{"id":908,"name":"Voidheart Pendant","rarity":"epic","flavor":"Its creation shook the very heavens.","bonus":{"type":"crit","value":0.38}},
+{"id":909,"name":"Celestial Edge","rarity":"epic","flavor":"Carries the weight of ages.","bonus":{"type":"gold","value":0.79}},
+{"id":910,"name":"Dragonfire Scepter","rarity":"epic","flavor":"Its mere presence changes the world.","bonus":{"type":"magicFind","value":0.62}},
+{"id":911,"name":"Thundergod Hammer","rarity":"epic","flavor":"The air trembles in its presence.","bonus":{"type":"regen","value":0.52}},
+{"id":912,"name":"Soulfire Crown","rarity":"epic","flavor":"Carries the weight of ages.","bonus":{"type":"xp","value":0.42}},
+{"id":913,"name":"Darkstar Orb","rarity":"epic","flavor":"Embodies the will of its maker.","bonus":{"type":"roomSpeed","value":0.56}},
+{"id":914,"name":"Frostbite Gauntlet","rarity":"epic","flavor":"Bound by oaths of power eternal.","bonus":{"type":"hp","value":0.69}},
+{"id":915,"name":"Sunforge Blade","rarity":"epic","flavor":"Its mere presence changes the world.","bonus":{"type":"dmg","value":0.6}},
+{"id":916,"name":"Moonbane Staff","rarity":"epic","flavor":"Worth kingdoms in gold.","bonus":{"type":"crit","value":0.37}},
+{"id":917,"name":"Ironclad Aegis","rarity":"epic","flavor":"Shapes destiny around itself.","bonus":{"type":"gold","value":0.51}},
+{"id":918,"name":"Crystalstorm Bow","rarity":"epic","flavor":"The air trembles in its presence.","bonus":{"type":"magicFind","value":0.66}},
+{"id":919,"name":"Shadowbane Ring","rarity":"epic","flavor":"Speaks to something primal within.","bonus":{"type":"regen","value":0.67}},
+{"id":920,"name":"Starshatter Mace","rarity":"epic","flavor":"Its mere presence changes the world.","bonus":{"type":"xp","value":0.74}},
+{"id":921,"name":"Voidweaver Cloak","rarity":"epic","flavor":"An instrument of fate itself.","bonus":{"type":"roomSpeed","value":0.38}},
+{"id":922,"name":"Flamepeak Crown","rarity":"epic","flavor":"Its creation shook the very heavens.","bonus":{"type":"hp","value":0.69}},
+{"id":923,"name":"Frostborn Scepter","rarity":"epic","flavor":"Bends the laws of nature.","bonus":{"type":"dmg","value":0.59}},
+{"id":924,"name":"Nightstorm Blade","rarity":"epic","flavor":"The air trembles in its presence.","bonus":{"type":"crit","value":0.5}},
+{"id":925,"name":"Dawnfire Aegis","rarity":"epic","flavor":"Bends the laws of nature.","bonus":{"type":"gold","value":0.47}},
+{"id":926,"name":"Stormheart Gem","rarity":"epic","flavor":"Bound by oaths of power eternal.","bonus":{"type":"magicFind","value":0.61}},
+{"id":927,"name":"Moonshatter Staff","rarity":"epic","flavor":"Embodies the will of its maker.","bonus":{"type":"regen","value":0.73}},
+{"id":928,"name":"Ironfire Ring","rarity":"epic","flavor":"Its mere presence changes the world.","bonus":{"type":"xp","value":0.37}},
+{"id":929,"name":"Crystalvoid Orb","rarity":"epic","flavor":"An instrument of fate itself.","bonus":{"type":"roomSpeed","value":0.68}},
+{"id":930,"name":"Shadowfire Crown","rarity":"epic","flavor":"Speaks to something primal within.","bonus":{"type":"hp","value":0.63}},
+{"id":931,"name":"Starborn Scepter","rarity":"epic","flavor":"Its creation shook the very heavens.","bonus":{"type":"dmg","value":0.76}},
+{"id":932,"name":"Voidpeak Blade","rarity":"epic","flavor":"Speaks to something primal within.","bonus":{"type":"crit","value":0.63}},
+{"id":933,"name":"Thunderfire Aegis","rarity":"epic","flavor":"An instrument of fate itself.","bonus":{"type":"gold","value":0.63}},
+{"id":934,"name":"Flamestorm Gem","rarity":"epic","flavor":"Even gods take notice.","bonus":{"type":"magicFind","value":0.7}},
+{"id":935,"name":"Frostpeak Staff","rarity":"epic","flavor":"Commands the respect of kings.","bonus":{"type":"regen","value":0.76}},
+{"id":936,"name":"Nightfire Ring","rarity":"epic","flavor":"Shines with the light of a dying star.","bonus":{"type":"xp","value":0.62}},
+{"id":937,"name":"Dawnvoid Orb","rarity":"epic","flavor":"Bound by oaths of power eternal.","bonus":{"type":"roomSpeed","value":0.63}},
+{"id":938,"name":"Stormfire Crown","rarity":"epic","flavor":"Even gods take notice.","bonus":{"type":"hp","value":0.56}},
+{"id":939,"name":"Moonstorm Blade","rarity":"epic","flavor":"An instrument of fate itself.","bonus":{"type":"dmg","value":0.5}},
+{"id":940,"name":"Blade of the Fallen King","rarity":"legendary","flavor":"Presence alone shifts the balance of power.","bonus":{"type":"hp","value":1.35}},
+{"id":941,"name":"Heart of the Mountain","rarity":"legendary","flavor":"Born from the dreams of creation.","bonus":{"type":"dmg","value":1.05}},
+{"id":942,"name":"Crown of Eternity","rarity":"legendary","flavor":"Its actions echo through history.","bonus":{"type":"crit","value":0.56}},
+{"id":943,"name":"Scepter of Command","rarity":"legendary","flavor":"Defines the age in which it appears.","bonus":{"type":"gold","value":0.8}},
+{"id":944,"name":"The Undying Flame","rarity":"legendary","flavor":"The world reshapes itself in its wake.","bonus":{"type":"magicFind","value":1.34}},
+{"id":945,"name":"Eon Echo","rarity":"legendary","flavor":"Spoken of only in whispers of awe.","bonus":{"type":"regen","value":0.87}},
+{"id":946,"name":"Soul Anchor","rarity":"legendary","flavor":"Destiny flows around it like water.","bonus":{"type":"xp","value":1.03}},
+{"id":947,"name":"Veil of Creation","rarity":"legendary","flavor":"Destiny flows around it like water.","bonus":{"type":"roomSpeed","value":0.89}},
+{"id":948,"name":"The Worldbreaker","rarity":"legendary","flavor":"The artifact against which all others pale.","bonus":{"type":"hp","value":0.81}},
+{"id":949,"name":"Paradigm Shift","rarity":"legendary","flavor":"Spoken of only in whispers of awe.","bonus":{"type":"dmg","value":0.88}},
+{"id":950,"name":"Crown of Endless Night","rarity":"legendary","flavor":"The world reshapes itself in its wake.","bonus":{"type":"crit","value":0.99}},
+{"id":951,"name":"Blade of the Forgotten God","rarity":"legendary","flavor":"The world reshapes itself in its wake.","bonus":{"type":"gold","value":1.2}},
+{"id":952,"name":"Eye of Creation","rarity":"legendary","flavor":"Even death itself holds it in regard.","bonus":{"type":"magicFind","value":1.25}},
+{"id":953,"name":"The Eternal Hourglass","rarity":"legendary","flavor":"Even death itself holds it in regard.","bonus":{"type":"regen","value":1.15}},
+{"id":954,"name":"Scepter of Dominion","rarity":"legendary","flavor":"The artifact against which all others pale.","bonus":{"type":"xp","value":1.15}},
+{"id":955,"name":"The Consuming Shadow","rarity":"legendary","flavor":"Even death itself holds it in regard.","bonus":{"type":"roomSpeed","value":1.37}},
+{"id":956,"name":"Robe of All Truths","rarity":"legendary","flavor":"The artifact against which all others pale.","bonus":{"type":"hp","value":0.71}},
+{"id":957,"name":"The Heartstone","rarity":"legendary","flavor":"The artifact against which all others pale.","bonus":{"type":"dmg","value":1.41}},
+{"id":958,"name":"Throne of Conquest","rarity":"legendary","flavor":"The world reshapes itself in its wake.","bonus":{"type":"crit","value":0.58}},
+{"id":959,"name":"Sword of Dawn","rarity":"legendary","flavor":"Presence alone shifts the balance of power.","bonus":{"type":"gold","value":0.89}},
+{"id":960,"name":"Shield of Midnight","rarity":"legendary","flavor":"Born from the dreams of creation.","bonus":{"type":"magicFind","value":1.02}},
+{"id":961,"name":"Cloak of Legends","rarity":"legendary","flavor":"Born from the dreams of creation.","bonus":{"type":"regen","value":0.67}},
+{"id":962,"name":"Ring of Infinity","rarity":"legendary","flavor":"Defines the age in which it appears.","bonus":{"type":"xp","value":1}},
+{"id":963,"name":"Heart of Creation","rarity":"legendary","flavor":"Born from the dreams of creation.","bonus":{"type":"roomSpeed","value":0.84}},
+{"id":964,"name":"Eye of Destiny","rarity":"legendary","flavor":"Born from the dreams of creation.","bonus":{"type":"hp","value":1.43}},
+{"id":965,"name":"Scepter of Ages","rarity":"legendary","flavor":"Its actions echo through history.","bonus":{"type":"dmg","value":1.05}},
+{"id":966,"name":"Crown of Stars","rarity":"legendary","flavor":"Born from the dreams of creation.","bonus":{"type":"crit","value":1.24}},
+{"id":967,"name":"Blade of Eternity","rarity":"legendary","flavor":"Destiny flows around it like water.","bonus":{"type":"gold","value":0.64}},
+{"id":968,"name":"Veil of Shadows","rarity":"legendary","flavor":"Defines the age in which it appears.","bonus":{"type":"magicFind","value":1.12}},
+{"id":969,"name":"The Starforger","rarity":"legendary","flavor":"Spoken of only in whispers of awe.","bonus":{"type":"regen","value":0.71}},
+{"id":970,"name":"Throne of Whispers","rarity":"legendary","flavor":"The world reshapes itself in its wake.","bonus":{"type":"xp","value":1.17}},
+{"id":971,"name":"Heart of the Void","rarity":"legendary","flavor":"Defines the age in which it appears.","bonus":{"type":"roomSpeed","value":0.91}},
+{"id":972,"name":"Crown of Flame","rarity":"legendary","flavor":"Even death itself holds it in regard.","bonus":{"type":"hp","value":1.04}},
+{"id":973,"name":"Scepter of Night","rarity":"legendary","flavor":"Its actions echo through history.","bonus":{"type":"dmg","value":0.7}},
+{"id":974,"name":"Blade of Dawn","rarity":"legendary","flavor":"The artifact against which all others pale.","bonus":{"type":"crit","value":1.11}},
+{"id":975,"name":"Shield of Stars","rarity":"legendary","flavor":"The artifact against which all others pale.","bonus":{"type":"gold","value":0.58}},
+{"id":976,"name":"Cloak of Worlds","rarity":"legendary","flavor":"The artifact against which all others pale.","bonus":{"type":"magicFind","value":0.75}},
+{"id":977,"name":"Ring of Ages","rarity":"legendary","flavor":"Presence alone shifts the balance of power.","bonus":{"type":"regen","value":1.03}},
+{"id":978,"name":"Heart of Light","rarity":"legendary","flavor":"Destiny flows around it like water.","bonus":{"type":"xp","value":1.22}},
+{"id":979,"name":"Eye of Shadow","rarity":"legendary","flavor":"Defines the age in which it appears.","bonus":{"type":"roomSpeed","value":0.79}},
+{"id":980,"name":"Crown of Storms","rarity":"legendary","flavor":"Born from the dreams of creation.","bonus":{"type":"hp","value":1.13}},
+{"id":981,"name":"Blade of Night","rarity":"legendary","flavor":"Even death itself holds it in regard.","bonus":{"type":"dmg","value":1.18}},
+{"id":982,"name":"Scepter of Stars","rarity":"legendary","flavor":"Spoken of only in whispers of awe.","bonus":{"type":"crit","value":0.92}},
+{"id":983,"name":"Veil of Flame","rarity":"legendary","flavor":"Its actions echo through history.","bonus":{"type":"gold","value":1.48}},
+{"id":984,"name":"The Worldshaper","rarity":"legendary","flavor":"Spoken of only in whispers of awe.","bonus":{"type":"magicFind","value":0.76}},
+{"id":985,"name":"Crown of Eternal Dusk","rarity":"mythic","flavor":"Time itself pauses to acknowledge its existence.","bonus":{"type":"hp","value":2.79}},
+{"id":986,"name":"The First Flame","rarity":"mythic","flavor":"The universe remembers its making.","bonus":{"type":"dmg","value":2.99}},
+{"id":987,"name":"Worldsplitter","rarity":"mythic","flavor":"Time itself pauses to acknowledge its existence.","bonus":{"type":"crit","value":2.54}},
+{"id":988,"name":"Nexus of All Things","rarity":"mythic","flavor":"Creation and destruction dance in eternal balance.","bonus":{"type":"gold","value":1.48}},
+{"id":989,"name":"The Void Absolute","rarity":"mythic","flavor":"The universe remembers its making.","bonus":{"type":"magicFind","value":1.87}},
+{"id":990,"name":"Breath of Creation","rarity":"mythic","flavor":"Reality fractures in its presence.","bonus":{"type":"regen","value":1.22}},
+{"id":991,"name":"Void Between Stars","rarity":"mythic","flavor":"Creation and destruction dance in eternal balance.","bonus":{"type":"xp","value":2.31}},
+{"id":992,"name":"The First Silence","rarity":"mythic","flavor":"Creation and destruction dance in eternal balance.","bonus":{"type":"roomSpeed","value":1.28}},
+{"id":993,"name":"Nexus of Infinite Paths","rarity":"mythic","flavor":"Time itself pauses to acknowledge its existence.","bonus":{"type":"hp","value":1.18}},
+{"id":994,"name":"The Primordial Spark","rarity":"mythic","flavor":"The universe remembers its making.","bonus":{"type":"dmg","value":1.67}},
+{"id":995,"name":"Echo of the Beginning","rarity":"mythic","flavor":"Reality fractures in its presence.","bonus":{"type":"crit","value":1.13}},
+{"id":996,"name":"The Last Light","rarity":"mythic","flavor":"The universe remembers its making.","bonus":{"type":"gold","value":2.02}},
+{"id":997,"name":"Genesis Stone","rarity":"mythic","flavor":"Reality fractures in its presence.","bonus":{"type":"magicFind","value":1.77}},
+{"id":998,"name":"The Infinite Dream","rarity":"mythic","flavor":"All paths lead to and from this point.","bonus":{"type":"regen","value":2.42}},
+{"id":999,"name":"Omega Crown","rarity":"mythic","flavor":"Reality fractures in its presence.","bonus":{"type":"xp","value":2.1}}
+];
+
+// Pre-computed lookup by rarity
+const ITEMS_BY_RARITY = {};
+for (const item of ITEM_CATALOG) {
+  if (!ITEMS_BY_RARITY[item.rarity]) ITEMS_BY_RARITY[item.rarity] = [];
+  ITEMS_BY_RARITY[item.rarity].push(item);
+}
+
 
 const SYNERGY_INFO = {
   forgedArms: { name: 'Forged Arms', desc: 'Blacksmith Lv3 + Weapon Lv3: Enhanced weapon forging', hint: 'Forge-related' },
@@ -3544,6 +4711,79 @@ function EquipmentDetailPanel({ slot, info, level, cost, gold, onUpgrade, state 
   `;
 }
 
+const RARITY_ORDER = ['mythic', 'legendary', 'epic', 'rare', 'uncommon', 'common'];
+const RARITY_TOTALS = {};
+if (typeof ITEMS_BY_RARITY !== 'undefined') {
+  for (const r of RARITY_ORDER) RARITY_TOTALS[r] = (ITEMS_BY_RARITY[r] || []).length;
+}
+
+function CollectionCodex({ itemCollection, itemCollectionCount, essenceFromDuplicates }) {
+  const [open, setOpen] = useState(false);
+  const [expandedRarity, setExpandedRarity] = useState(null);
+  const mf = engine.getMagicFind();
+
+  const countByRarity = {};
+  for (const r of RARITY_ORDER) countByRarity[r] = 0;
+  for (const idStr of Object.keys(itemCollection)) {
+    const item = ITEM_CATALOG[parseInt(idStr)];
+    if (item) countByRarity[item.rarity] = (countByRarity[item.rarity] || 0) + 1;
+  }
+
+  return html`
+    <div class="card">
+      <div class="collapsible-header" onClick=${() => setOpen(!open)}>
+        <div>
+          <span class="card-title" style=${{ marginBottom: 0 }}>Collection Codex</span>
+          <span style=${{ marginLeft: '8px', fontSize: '0.8rem', color: '#888' }}>${itemCollectionCount}/1000</span>
+        </div>
+        <span class="collapse-arrow ${open ? 'open' : ''}">></span>
+      </div>
+      ${open && html`
+        <div style=${{ marginTop: '8px' }}>
+          <div style=${{ fontSize: '0.8rem', color: '#888', marginBottom: '8px' }}>
+            Magic Find: ${mf.effective.toFixed(1)}% (${mf.raw.toFixed(1)}% raw)
+            ${essenceFromDuplicates > 0 ? ' | Essence: ' + formatNumber(essenceFromDuplicates) : ''}
+          </div>
+          ${RARITY_ORDER.map(r => {
+            const found = countByRarity[r] || 0;
+            const total = RARITY_TOTALS[r] || 0;
+            const pct = total > 0 ? (found / total) * 100 : 0;
+            const isExpanded = expandedRarity === r;
+            return html`
+              <div key=${r}>
+                <div class="collection-rarity-row" onClick=${() => setExpandedRarity(isExpanded ? null : r)}>
+                  <span class="rarity-${r}" style=${{ fontWeight: 'bold' }}>${r.charAt(0).toUpperCase() + r.slice(1)}</span>
+                  <span>
+                    ${found}/${total}
+                    <span class="collection-progress-bar">
+                      <span class="collection-progress-fill rarity-${r}" style=${{ width: pct + '%', background: 'currentColor' }}></span>
+                    </span>
+                  </span>
+                </div>
+                ${isExpanded && html`
+                  <div style=${{ maxHeight: '200px', overflowY: 'auto' }}>
+                    ${(ITEMS_BY_RARITY[r] || []).map(item => {
+                      const found = !!itemCollection[item.id];
+                      return html`
+                        <div key=${item.id} class="collection-item ${found ? 'collection-item-found' : 'collection-item-hidden'}">
+                          ${found ? html`
+                            <span class="rarity-${r}">${item.name}</span>
+                            <span style=${{ color: '#666' }}> +${item.bonus.value}% ${item.bonus.type}</span>
+                          ` : '???'}
+                        </div>
+                      `;
+                    })}
+                  </div>
+                `}
+              </div>
+            `;
+          })}
+        </div>
+      `}
+    </div>
+  `;
+}
+
 function App() {
   const [tick, setTick] = useState(0);
   const [lastSaveTime, setLastSaveTime] = useState(null);
@@ -3835,6 +5075,16 @@ function App() {
       if (engine.state.totalDeaths > prevDeaths) {
         soundEngine.play('wipe');
       }
+      // item drop toast
+      if (engine.lastRunResult && engine.lastRunResult.itemDrop) {
+        const drop = engine.lastRunResult.itemDrop;
+        const essenceByRarity = { common: 1, uncommon: 2, rare: 5, epic: 10, legendary: 25, mythic: 100 };
+        const msg = drop.isDuplicate
+          ? drop.item.name + ' (duplicate +' + (essenceByRarity[drop.item.rarity] || 1) + ' Essence)'
+          : drop.item.name + ' -- NEW!';
+        addToast('item-' + drop.item.rarity, msg);
+        engine.lastRunResult.itemDrop = null;
+      }
       if (engine.lastRunResult && engine.lastRunResult.levelUps && engine.lastRunResult.levelUps.length > 0) {
         for (const m of engine.lastRunResult.levelUps) {
           const tierData = CLASS_TIERS[m.tier || 1] ? CLASS_TIERS[m.tier || 1][m.classType] : null;
@@ -4088,6 +5338,12 @@ function App() {
       `}
 
       <${SynergyCodex} synergiesDiscovered=${s.synergiesDiscovered} />
+
+      <${CollectionCodex}
+        itemCollection=${s.itemCollection || {}}
+        itemCollectionCount=${s.itemCollectionCount || 0}
+        essenceFromDuplicates=${s.essenceFromDuplicates || 0}
+      />
 
       <${CombatLog} log=${combatLog} />
       <${ControlBar}
