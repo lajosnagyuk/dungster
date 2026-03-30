@@ -1033,9 +1033,22 @@ class GameEngine {
       },
 
       blessings: {
-        attackBoost: false,
-        defenseBoost: false,
-        goldBoost: false,
+        attackBoost: 0,
+        defenseBoost: 0,
+        goldBoost: 0,
+      },
+
+      devotions: {
+        holyFortitude: false,
+        divineHaste: false,
+        sacredWealth: false,
+      },
+
+      relics: {
+        holySymbol: 0,
+        prayerBeads: 0,
+        divineCharm: 0,
+        sacredTome: 0,
       },
 
       potions: {
@@ -1119,7 +1132,7 @@ class GameEngine {
   getGoldPerRoom(depth) {
     const eco = this.config.economy;
     const partySize = this.state.party.length;
-    const goldBoost = this.state.blessings.goldBoost ? 1.5 : 1.0;
+    const goldBoost = this._getBlessingEffect('goldBoost');
     const starDustBonus = 1 + this.state.totalStarDust * 0.01;
     const guildRank = this.state.guildRank || 0;
     const rankGoldBonus = guildRank >= 1 ? 1.05 : 1.0; // Apprentice perk
@@ -1159,9 +1172,14 @@ class GameEngine {
     const alchLevel = this.state.buildings.alchemist.level;
     totalHP *= (1 + alchLevel * 0.03);
 
-    // blessings
-    if (this.state.blessings.attackBoost) totalDmg *= 1.25;
-    if (this.state.blessings.defenseBoost) totalHP *= 1.25;
+    // blessings (tiered)
+    totalDmg *= this._getBlessingEffect('attackBoost');
+    totalHP *= this._getBlessingEffect('defenseBoost');
+
+    // devotion: Holy Fortitude
+    if (this.state.devotions && this.state.devotions.holyFortitude) {
+      totalHP *= 1.15;
+    }
 
     // star dust permanent bonus
     totalDmg *= (1 + this.state.totalStarDust * 0.02);
@@ -1243,6 +1261,14 @@ class GameEngine {
     }
 
     totalDmg *= partyDmgMult;
+
+    // guild hall party stat boost
+    const ghLevel = this.state.buildings.guildHall ? this.state.buildings.guildHall.level : 0;
+    if (ghLevel > 0) {
+      const ghBoost = 1 + ghLevel * 0.01;
+      totalDmg *= ghBoost;
+      totalHP *= ghBoost;
+    }
 
     // tavern bonus
     const tavernLevel = this.state.buildings.tavern ? this.state.buildings.tavern.level : 0;
@@ -1519,20 +1545,66 @@ class GameEngine {
   convertToFaith(goldAmount) {
     if (this.state.gold < goldAmount) return false;
     if (!this.state.buildings.temple.unlocked) return false;
+    const holySymbolBonus = 1 + (this.state.relics && this.state.relics.holySymbol ? this.state.relics.holySymbol * 0.2 : 0);
     const faithGained = goldAmount * this.config.economy.faithConversionRate
-      * (1 + this.state.buildings.temple.level * 0.1);
+      * (1 + this.state.buildings.temple.level * 0.1)
+      * holySymbolBonus;
     this.state.gold -= goldAmount;
     this.state.faith += faithGained;
     return true;
   }
 
   activateBlessing(type) {
-    const costs = { attackBoost: 10, defenseBoost: 10, goldBoost: 15 };
-    const cost = costs[type];
-    if (!cost || this.state.faith < cost) return false;
-    this.state.faith -= cost;
-    this.state.blessings[type] = true;
+    const tiers = typeof BLESSING_TIERS !== 'undefined' ? BLESSING_TIERS[type] : null;
+    if (!tiers) return false;
+    const currentTier = this.state.blessings[type] || 0;
+    const maxTier = tiers.length + (this.state.relics && this.state.relics.divineCharm ? this.state.relics.divineCharm : 0);
+    if (currentTier >= tiers.length) return false;
+    const tierInfo = tiers[currentTier];
+    if (this.state.faith < tierInfo.cost) return false;
+    // check temple level requirement
+    const templeLevel = this.state.buildings.temple ? this.state.buildings.temple.level : 0;
+    const reqTemple = typeof BLESSING_TEMPLE_REQS !== 'undefined' ? (BLESSING_TEMPLE_REQS[currentTier] || 0) : 0;
+    if (templeLevel < reqTemple) return false;
+    this.state.faith -= tierInfo.cost;
+    this.state.blessings[type] = currentTier + 1;
     return true;
+  }
+
+  toggleDevotion(type) {
+    if (!this.state.devotions) return false;
+    const guildHallLevel = this.state.buildings.guildHall ? this.state.buildings.guildHall.level : 0;
+    if (guildHallLevel < 3 && !this.state.devotions[type]) return false;
+    this.state.devotions[type] = !this.state.devotions[type];
+    return true;
+  }
+
+  purchaseRelic(type) {
+    if (!this.state.relics) return false;
+    const info = typeof RELIC_INFO !== 'undefined' ? RELIC_INFO[type] : null;
+    if (!info) return false;
+    const level = this.state.relics[type] || 0;
+    if (level >= info.maxLevel) return false;
+    const cost = info.costs[level];
+    if (this.state.gems < cost) return false;
+    const templeLevel = this.state.buildings.temple ? this.state.buildings.temple.level : 0;
+    if (templeLevel < 5) return false;
+    this.state.gems -= cost;
+    this.state.relics[type]++;
+    return true;
+  }
+
+  _getBlessingEffect(type) {
+    const tier = this.state.blessings[type] || 0;
+    if (tier <= 0) return 1.0;
+    const tiers = typeof BLESSING_TIERS !== 'undefined' ? BLESSING_TIERS[type] : null;
+    if (!tiers || tier > tiers.length) return 1.0;
+    let effect = tiers[tier - 1].effect;
+    // Sacred Tome relic: +10% blessing effects per level
+    if (this.state.relics && this.state.relics.sacredTome > 0) {
+      effect = 1 + (effect - 1) * (1 + this.state.relics.sacredTome * 0.1);
+    }
+    return effect;
   }
 
   usePotion(type) {
@@ -1602,6 +1674,7 @@ class GameEngine {
     const keepGuildUpgrades = JSON.parse(JSON.stringify(this.state.guildUpgrades));
     const keepFormationPresets = JSON.parse(JSON.stringify(this.state.formationPresets));
     const keepTotalBossKills = this.state.totalBossKills;
+    const keepRelics = this.state.relics ? JSON.parse(JSON.stringify(this.state.relics)) : { holySymbol: 0, prayerBeads: 0, divineCharm: 0, sacredTome: 0 };
 
     this._initState();
     this.state.starDust = keepStarDust;
@@ -1616,6 +1689,7 @@ class GameEngine {
     this.state.guildUpgrades = keepGuildUpgrades;
     this.state.formationPresets = keepFormationPresets;
     this.state.totalBossKills = keepTotalBossKills;
+    this.state.relics = keepRelics;
 
     // apply permanent upgrades
     const pu = this.state.permanentUpgrades;
@@ -1812,12 +1886,55 @@ class GameEngine {
       discovered.push('prosperousVillage');
     }
 
+    // Synergy: Temple Mastery
+    if (s.buildings.temple.level >= 10
+      && (s.blessings.attackBoost || 0) >= 3
+      && (s.blessings.defenseBoost || 0) >= 3
+      && (s.blessings.goldBoost || 0) >= 3
+      && !s.synergiesDiscovered.templeMastery) {
+      s.synergiesDiscovered.templeMastery = true;
+      discovered.push('templeMastery');
+    }
+
     return discovered;
+  }
+
+  getGuildHallBonuses() {
+    const level = this.state.buildings.guildHall ? this.state.buildings.guildHall.level : 0;
+    return {
+      formationPower: level * 3,
+      upgradeDiscount: level * 2,
+      partyStatBoost: level * 1,
+      rankProgressBoost: level * 5,
+    };
+  }
+
+  _tickDevotions(deltaSeconds, events) {
+    if (!this.state.devotions) return;
+    const prayerBeadsReduction = this.state.relics && this.state.relics.prayerBeads ? 1 - this.state.relics.prayerBeads * 0.15 : 1;
+    // Temple Mastery synergy: -25% drain
+    const masteryReduction = (this.state.synergiesDiscovered && this.state.synergiesDiscovered.templeMastery) ? 0.75 : 1;
+    const drainMult = prayerBeadsReduction * masteryReduction;
+    for (const [key, active] of Object.entries(this.state.devotions)) {
+      if (!active) continue;
+      const info = typeof DEVOTION_INFO !== 'undefined' ? DEVOTION_INFO[key] : null;
+      if (!info) continue;
+      const drain = info.drain * deltaSeconds * drainMult;
+      this.state.faith -= drain;
+      if (this.state.faith <= 0) {
+        this.state.faith = 0;
+        this.state.devotions[key] = false;
+        events.devotionDeactivated = key;
+      }
+    }
   }
 
   tick(deltaSeconds) {
     this.elapsedSeconds += deltaSeconds;
     const events = { milestones: [], synergies: [], potionBrewed: null };
+
+    // devotion drain
+    this._tickDevotions(deltaSeconds, events);
 
     // potion effect timers
     if (this.state.potionEffects) {
@@ -1863,6 +1980,10 @@ class GameEngine {
         if (guildRank >= 4) roomTime *= 0.9; // Master perk
         if (this.state.potionEffects && this.state.potionEffects.speedBoostTimer > 0) {
           roomTime /= 1.5;
+        }
+        // Divine Haste devotion
+        if (this.state.devotions && this.state.devotions.divineHaste) {
+          roomTime *= 0.92;
         }
 
         while (this.state.dungeon.roomTimer >= roomTime) {
@@ -2142,7 +2263,7 @@ function formatDuration(seconds) {
 // ============================================================
 
 const SAVE_KEY = 'dungster-save';
-const SAVE_VERSION = 4;
+const SAVE_VERSION = 5;
 
 function saveGame(engine) {
   const save = {
@@ -2187,6 +2308,19 @@ function migrateSave(save) {
       }
     }
     save.version = 4;
+  }
+  if (save.version === 4) {
+    const s = save.state;
+    // Convert blessings from boolean to numeric tiers
+    if (s.blessings) {
+      for (const key of Object.keys(s.blessings)) {
+        if (s.blessings[key] === true) s.blessings[key] = 1;
+        else if (s.blessings[key] === false) s.blessings[key] = 0;
+      }
+    }
+    if (!s.devotions) s.devotions = { holyFortitude: false, divineHaste: false, sacredWealth: false };
+    if (!s.relics) s.relics = { holySymbol: 0, prayerBeads: 0, divineCharm: 0, sacredTome: 0 };
+    save.version = 5;
   }
   return save;
 }
@@ -2365,12 +2499,33 @@ const SPECIALIZATIONS = {
   },
 };
 
+const BLESSING_TIERS = {
+  attackBoost:  [{ cost: 10, effect: 1.25 }, { cost: 25, effect: 1.50 }, { cost: 60, effect: 1.80 }, { cost: 150, effect: 2.15 }, { cost: 400, effect: 2.50 }],
+  defenseBoost: [{ cost: 10, effect: 1.25 }, { cost: 25, effect: 1.50 }, { cost: 60, effect: 1.80 }, { cost: 150, effect: 2.15 }, { cost: 400, effect: 2.50 }],
+  goldBoost:    [{ cost: 15, effect: 1.50 }, { cost: 40, effect: 2.00 }, { cost: 100, effect: 2.60 }, { cost: 250, effect: 3.30 }, { cost: 600, effect: 4.00 }],
+};
+const BLESSING_TEMPLE_REQS = [0, 3, 5, 8, 12]; // temple level required for tiers 1-5
+
+const DEVOTION_INFO = {
+  holyFortitude: { name: 'Holy Fortitude', desc: '+15% HP, wipe shield lasts 2 hits', drain: 0.5 },
+  divineHaste: { name: 'Divine Haste', desc: '-8% room clear time', drain: 0.3 },
+  sacredWealth: { name: 'Sacred Wealth', desc: '+20% gem chance from bosses', drain: 0.8 },
+};
+
+const RELIC_INFO = {
+  holySymbol: { name: 'Holy Symbol', desc: '+20% faith conversion per level', maxLevel: 3, costs: [8, 20, 50] },
+  prayerBeads: { name: 'Prayer Beads', desc: '-15% devotion drain per level', maxLevel: 3, costs: [10, 25, 60] },
+  divineCharm: { name: 'Divine Charm', desc: '+1 blessing tier cap per level', maxLevel: 2, costs: [15, 40] },
+  sacredTome: { name: 'Sacred Tome', desc: '+10% blessing effects per level', maxLevel: 3, costs: [12, 30, 70] },
+};
+
 const SYNERGY_INFO = {
   forgedArms: { name: 'Forged Arms', desc: 'Blacksmith Lv3 + Weapon Lv3: Enhanced weapon forging', hint: 'Forge-related' },
   divineHealing: { name: 'Divine Healing', desc: 'Temple Lv3 + Cleric: Blessed regeneration', hint: 'Faith-related' },
   partyMorale: { name: 'Party Morale', desc: 'Tavern Lv2 + 3 Party Members: Boosted party spirit', hint: 'Social-related' },
   arcaneInfusion: { name: 'Arcane Infusion', desc: 'Alchemist Lv3 + Mage: Magical enhancement', hint: 'Magic-related' },
   prosperousVillage: { name: 'Prosperous Village', desc: 'All 5 Buildings Lv5+: Village-wide prosperity', hint: 'Economy-related' },
+  templeMastery: { name: 'Temple Mastery', desc: 'Temple Lv10 + all blessings Tier 3+: -25% devotion drain', hint: 'Faith-related' },
 };
 
 const POTION_INFO = {
@@ -2699,29 +2854,102 @@ function TemplePanel({ gold, faith, templeLevel, onConvert }) {
   `;
 }
 
-function BlessingsPanel({ faith, blessings, onActivate }) {
-  const blessingDefs = [
-    { type: 'attackBoost', name: 'Attack Boost', desc: '+25% damage', cost: 10 },
-    { type: 'defenseBoost', name: 'Defense Boost', desc: '+25% HP', cost: 10 },
-    { type: 'goldBoost', name: 'Gold Boost', desc: '+50% gold', cost: 15 },
-  ];
+function BlessingsPanel({ faith, blessings, onActivate, templeLevel }) {
+  const types = ['attackBoost', 'defenseBoost', 'goldBoost'];
+  const names = { attackBoost: 'Attack Boost', defenseBoost: 'Defense Boost', goldBoost: 'Gold Boost' };
   return html`
     <div class="card">
       <div class="card-title">Blessings</div>
       <div class="blessings-row">
-        ${blessingDefs.map(b => {
-          const isActive = blessings[b.type];
+        ${types.map(type => {
+          const tier = blessings[type] || 0;
+          const tiers = BLESSING_TIERS[type];
+          const maxTier = tiers.length;
+          const atMax = tier >= maxTier;
+          const nextTier = atMax ? null : tiers[tier];
+          const reqTemple = BLESSING_TEMPLE_REQS[tier] || 0;
+          const meetsReq = templeLevel >= reqTemple;
+          const canAfford = nextTier && faith >= nextTier.cost;
+          const effectText = tier > 0 ? 'x' + tiers[tier - 1].effect.toFixed(2) : 'Inactive';
+          const nextText = atMax ? 'MAX' : nextTier ? 'T' + (tier + 1) + ': ' + nextTier.cost + ' faith' : '';
           return html`
             <button
-              key=${b.type}
-              class="btn btn-blessing ${isActive ? 'active' : ''}"
-              disabled=${isActive || faith < b.cost}
-              onClick=${() => onActivate(b.type)}
+              key=${type}
+              class="btn btn-blessing ${tier > 0 ? 'active' : ''}"
+              disabled=${atMax || !canAfford || !meetsReq}
+              onClick=${() => onActivate(type)}
             >
-              ${b.name}
-              <span style=${{ display: 'block', fontSize: '0.7rem' }}>${b.desc}</span>
-              <span class="blessing-cost">${isActive ? 'ACTIVE' : b.cost + ' faith'}</span>
+              ${names[type]}
+              <span style=${{ display: 'block', fontSize: '0.7rem' }}>${effectText} ${tier > 0 ? '(T' + tier + ')' : ''}</span>
+              <span class="blessing-cost">${atMax ? 'MAX' : !meetsReq ? 'Need Temple Lv' + reqTemple : nextText}</span>
             </button>
+          `;
+        })}
+      </div>
+    </div>
+  `;
+}
+
+function DevotionsPanel({ faith, devotions, guildHallLevel, onToggle }) {
+  if (guildHallLevel < 3) return null;
+  const types = Object.keys(DEVOTION_INFO);
+  return html`
+    <div class="card">
+      <div class="card-title">Devotions</div>
+      <div class="blessings-row">
+        ${types.map(type => {
+          const info = DEVOTION_INFO[type];
+          const active = devotions[type];
+          return html`
+            <button
+              key=${type}
+              class="btn btn-blessing ${active ? 'active' : ''}"
+              onClick=${() => onToggle(type)}
+            >
+              ${info.name}
+              <span style=${{ display: 'block', fontSize: '0.7rem' }}>${info.desc}</span>
+              <span class="blessing-cost">${active ? 'ON (-' + info.drain + '/s)' : 'OFF'}</span>
+            </button>
+          `;
+        })}
+      </div>
+      ${faith < 30 && Object.values(devotions).some(v => v) && html`
+        <div style=${{ color: '#ef5350', fontSize: '0.8rem', marginTop: '6px' }}>Low faith warning!</div>
+      `}
+    </div>
+  `;
+}
+
+function RelicsPanel({ gems, relics, templeLevel, onPurchase }) {
+  if (templeLevel < 5) return null;
+  const types = Object.keys(RELIC_INFO);
+  return html`
+    <div class="card">
+      <div class="card-title">Sacred Relics</div>
+      <div class="guild-upgrade-grid">
+        ${types.map(type => {
+          const info = RELIC_INFO[type];
+          const level = relics[type] || 0;
+          const maxed = level >= info.maxLevel;
+          const cost = maxed ? 0 : info.costs[level];
+          return html`
+            <div key=${type} class="guild-upgrade-item">
+              <div class="guild-upgrade-name">${info.name}</div>
+              <div class="guild-upgrade-desc">${info.desc}</div>
+              ${maxed
+                ? html`<div class="guild-upgrade-level" style=${{ color: '#66bb6a' }}>MAX (Lv${level})</div>`
+                : html`
+                    <div class="guild-upgrade-level">Level ${level}/${info.maxLevel}</div>
+                    <button
+                      class="btn btn-guild-buy"
+                      disabled=${gems < cost}
+                      onClick=${() => onPurchase(type)}
+                    >
+                      Buy (${cost} gems)
+                    </button>
+                  `
+              }
+            </div>
           `;
         })}
       </div>
@@ -3252,7 +3480,7 @@ function EquipmentDetailPanel({ slot, info, level, cost, gold, onUpgrade, state 
       { label: 'Base Damage', value: formatNumber(c.basePlayerDmg) },
       { label: 'Weapon Bonus', value: '+' + (state.upgrades.weapon.level * 15) + '%' },
       { label: 'Blacksmith Bonus', value: '+' + (state.buildings.blacksmith.level * 5) + '%' },
-      { label: 'Attack Blessing', value: state.blessings.attackBoost ? '+25%' : '-' },
+      { label: 'Attack Blessing', value: state.blessings.attackBoost > 0 ? 'T' + state.blessings.attackBoost : '-' },
       { label: 'Star Dust Bonus', value: '+' + (state.totalStarDust * 2) + '%' },
     ];
     if (state.potionEffects && state.potionEffects.dmgBoostTimer > 0) {
@@ -3270,7 +3498,7 @@ function EquipmentDetailPanel({ slot, info, level, cost, gold, onUpgrade, state 
       { label: 'Base HP', value: formatNumber(c.basePlayerHP) },
       { label: 'Armor Bonus', value: '+' + (state.upgrades.armor.level * 15) + '%' },
       { label: 'Alchemist Bonus', value: '+' + (state.buildings.alchemist.level * 3) + '%' },
-      { label: 'Defense Blessing', value: state.blessings.defenseBoost ? '+25%' : '-' },
+      { label: 'Defense Blessing', value: state.blessings.defenseBoost > 0 ? 'T' + state.blessings.defenseBoost : '-' },
       { label: 'Star Dust Bonus', value: '+' + (state.totalStarDust * 2) + '%' },
     ];
     let partyHP = 0;
@@ -3363,7 +3591,27 @@ function App() {
   }, []);
 
   const handleActivateBlessing = useCallback((type) => {
-    engine.activateBlessing(type);
+    if (engine.activateBlessing(type)) {
+      const tier = engine.state.blessings[type];
+      soundEngine.play('upgrade');
+      addToast('achievement', type.replace(/([A-Z])/g, ' $1').trim() + ' upgraded to Tier ' + tier + '!');
+    }
+  }, []);
+
+  const handleToggleDevotion = useCallback((type) => {
+    if (engine.toggleDevotion(type)) {
+      const info = DEVOTION_INFO[type];
+      const active = engine.state.devotions[type];
+      addToast('achievement', info.name + (active ? ' activated' : ' deactivated'));
+    }
+  }, []);
+
+  const handlePurchaseRelic = useCallback((type) => {
+    if (engine.purchaseRelic(type)) {
+      const info = RELIC_INFO[type];
+      soundEngine.play('upgrade');
+      addToast('achievement', info.name + ' Lv' + engine.state.relics[type] + ' acquired!');
+    }
   }, []);
 
   const handleRecruit = useCallback((classType) => {
@@ -3562,6 +3810,10 @@ function App() {
         if (events.potionBrewed) {
           addToast('potion', POTION_INFO[events.potionBrewed].name + ' brewed!');
         }
+        if (events.devotionDeactivated) {
+          const dInfo = DEVOTION_INFO[events.devotionDeactivated];
+          if (dInfo) addToast('boss', dInfo.name + ' deactivated -- out of faith!');
+        }
         if (events.rankUp) {
           const rankInfo = GUILD_RANKS[events.rankUp];
           if (rankInfo) addToast('achievement', 'Guild rank up: ' + rankInfo.name + '!');
@@ -3747,6 +3999,19 @@ function App() {
           faith=${s.faith}
           blessings=${s.blessings}
           onActivate=${handleActivateBlessing}
+          templeLevel=${s.buildings.temple.level}
+        />
+        <${DevotionsPanel}
+          faith=${s.faith}
+          devotions=${s.devotions || {}}
+          guildHallLevel=${s.buildings.guildHall ? s.buildings.guildHall.level : 0}
+          onToggle=${handleToggleDevotion}
+        />
+        <${RelicsPanel}
+          gems=${s.gems}
+          relics=${s.relics || {}}
+          templeLevel=${s.buildings.temple.level}
+          onPurchase=${handlePurchaseRelic}
         />
       `}
 
@@ -3774,6 +4039,27 @@ function App() {
       `}
 
       ${guildHallUnlocked && html`
+        <div class="card">
+          <div class="card-title">Guild Hall Bonuses (Lv${s.buildings.guildHall.level})</div>
+          <div class="stats-grid">
+            <div class="stat-item">
+              <span class="stat-label">Formation Power</span>
+              <span class="stat-val">+${s.buildings.guildHall.level * 3}%</span>
+            </div>
+            <div class="stat-item">
+              <span class="stat-label">Upgrade Discount</span>
+              <span class="stat-val">-${s.buildings.guildHall.level * 2}%</span>
+            </div>
+            <div class="stat-item">
+              <span class="stat-label">Party Stats</span>
+              <span class="stat-val">+${s.buildings.guildHall.level}%</span>
+            </div>
+            <div class="stat-item">
+              <span class="stat-label">Rank Progress</span>
+              <span class="stat-val">+${s.buildings.guildHall.level * 5}%</span>
+            </div>
+          </div>
+        </div>
         <${FormationEditor}
           party=${s.party}
           formation=${s.formation}
