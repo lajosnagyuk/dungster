@@ -3599,11 +3599,15 @@ class GameEngine {
     // Temple Mastery synergy: -25% drain
     const masteryReduction = (this.state.synergiesDiscovered && this.state.synergiesDiscovered.templeMastery) ? 0.75 : 1;
     const drainMult = prayerBeadsReduction * masteryReduction;
+    // Drain = base + percentage of faith pool, so it always stays meaningful
+    // base drain keeps low-faith pressure; % drain scales with wealth
+    const partyScale = 1 + this.state.party.length * 0.15;
     for (const [key, active] of Object.entries(this.state.devotions)) {
       if (!active) continue;
       const info = DEVOTION_INFO[key] || null;
       if (!info) continue;
-      const drain = info.drain * deltaSeconds * drainMult;
+      // base + 0.1% of faith pool per drain unit per second
+      const drain = (info.drain + info.drain * this.state.faith * 0.001) * deltaSeconds * drainMult * partyScale;
       this.state.faith -= drain;
       if (this.state.faith <= 0) {
         this.state.faith = 0;
@@ -3611,13 +3615,13 @@ class GameEngine {
         events.devotionDeactivated = key;
       }
     }
-    // Meditation drain (same reductions apply)
+    // Meditation drain (same formula)
     if (this.state.meditations) {
       for (const [key, active] of Object.entries(this.state.meditations)) {
         if (!active) continue;
         const info = MEDITATION_INFO[key];
         if (!info) continue;
-        const drain = info.drain * deltaSeconds * drainMult;
+        const drain = (info.drain + info.drain * this.state.faith * 0.001) * deltaSeconds * drainMult * partyScale;
         this.state.faith -= drain;
         if (this.state.faith <= 0) {
           this.state.faith = 0;
