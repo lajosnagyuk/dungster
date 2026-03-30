@@ -136,12 +136,18 @@
     display: flex;
     flex-direction: column;
     gap: 8px;
+    min-height: 60px;
   }
   .mini-section {
     background: #0f3460;
     border-radius: 6px;
     padding: 8px;
   }
+  /* Layout stability: hidden elements keep space */
+  .stable-hide { visibility: hidden; height: 0; overflow: hidden; margin: 0 !important; padding: 0 !important; }
+  .stable-slot { min-height: 1.2em; }
+  .potion-effects-slot { min-height: 0; }
+  .potion-effects-slot:not(:empty) { min-height: 20px; }
   .mini-section-title {
     font-size: 0.7rem;
     text-transform: uppercase;
@@ -4414,19 +4420,15 @@ function Header({ gold, gems, faith, showFaith, starDust, totalStarDust, showSta
           <span class="resource-label">Gems</span>
           <span class="resource-value gem-value mono">${formatNumber(gems)}</span>
         </div>
-        ${showFaith && html`
-          <div class="resource">
-            <span class="resource-label">Faith</span>
-            <span class="resource-value faith-value mono">${formatNumber(faith)}</span>
-          </div>
-        `}
-        ${showStarDust && html`
-          <div class="resource">
-            <span class="resource-label">Star Dust</span>
-            <span class="resource-value stardust-value mono">${formatNumber(starDust)}</span>
-            <span class="stardust-sub">+${(totalStarDust * 2).toFixed(0)}% DMG/HP</span>
-          </div>
-        `}
+        <div class="resource" style=${{ visibility: showFaith ? 'visible' : 'hidden' }}>
+          <span class="resource-label">Faith</span>
+          <span class="resource-value faith-value mono">${formatNumber(faith)}</span>
+        </div>
+        <div class="resource" style=${{ visibility: showStarDust ? 'visible' : 'hidden' }}>
+          <span class="resource-label">Star Dust</span>
+          <span class="resource-value stardust-value mono">${formatNumber(starDust)}</span>
+          <span class="stardust-sub">+${(totalStarDust * 2).toFixed(0)}% DMG/HP</span>
+        </div>
         <div class="resource">
           <span class="resource-label">Best Floor</span>
           <span class="resource-value floor-value mono">${maxFloor}</span>
@@ -4509,10 +4511,9 @@ function DungeonStatus({ dungeon, roomsInFloor }) {
           <div class="progress-fill" style=${{ width: progressPct + '%', background: isBossFloor ? '#e94560' : undefined }}></div>
         </div>
       </div>
-      ${atBoss && html`<div class="boss-warning" style=${{ marginTop: '6px' }}>BOSS FIGHT</div>`}
-      ${isBossFloor && !atBoss && roomsToBoss <= 2 && roomsToBoss > 0 && html`
-        <div class="boss-warning" style=${{ marginTop: '6px' }}>Boss in ${roomsToBoss} room${roomsToBoss > 1 ? 's' : ''}...</div>
-      `}
+      <div class="boss-warning stable-slot" style=${{ marginTop: '6px', visibility: (atBoss || (isBossFloor && !atBoss && roomsToBoss <= 2 && roomsToBoss > 0)) ? 'visible' : 'hidden' }}>
+        ${atBoss ? 'BOSS FIGHT' : isBossFloor && roomsToBoss > 0 ? 'Boss in ' + roomsToBoss + ' room' + (roomsToBoss > 1 ? 's' : '') + '...' : '\u00A0'}
+      </div>
     </div>
   `;
 }
@@ -4909,12 +4910,10 @@ function PlayerStats({ stats }) {
           </div>
           <span class="stat-bar-value" style=${{ color: '#e94560' }}>${formatNumber(stats.totalHP)}</span>
         </div>
-        ${backHP > 0 && html`
-          <div style=${{ display: 'flex', gap: '12px', fontSize: '0.7rem', color: '#888', marginBottom: '6px', marginLeft: '58px' }}>
-            <span>Front: ${formatNumber(frontHP)}</span>
-            <span>Back: ${formatNumber(backHP)}</span>
-          </div>
-        `}
+        <div style=${{ display: 'flex', gap: '12px', fontSize: '0.7rem', color: '#888', marginBottom: '6px', marginLeft: '58px', minHeight: '1em', visibility: backHP > 0 ? 'visible' : 'hidden' }}>
+          <span>Front: ${formatNumber(frontHP)}</span>
+          <span>Back: ${formatNumber(backHP)}</span>
+        </div>
         <div class="stat-bar-row">
           <span class="stat-bar-label">DMG</span>
           <div class="stat-bar-track">
@@ -4933,11 +4932,9 @@ function PlayerStats({ stats }) {
           <span class="stat-val">${formatNumber(stats.regenPerSec)}</span>
         </div>
       </div>
-      ${stats.piety && stats.piety.wipeDodge > 0.01 && html`
-        <div style=${{ marginTop: '8px', fontSize: '0.75rem', color: '#ce93d8', borderTop: '1px solid #0f3460', paddingTop: '6px' }}>
-          Piety: +${stats.piety.regen.toFixed(1)} regen, -${stats.piety.roomSpeed.toFixed(1)}% speed, ${stats.piety.wipeDodge.toFixed(1)}% dodge, +${stats.piety.xpBoost.toFixed(1)}% XP
-        </div>
-      `}
+      <div style=${{ marginTop: '8px', fontSize: '0.75rem', color: '#ce93d8', borderTop: '1px solid #0f3460', paddingTop: '6px', minHeight: '1.2em', visibility: (stats.piety && stats.piety.wipeDodge > 0.01) ? 'visible' : 'hidden' }}>
+        ${stats.piety ? 'Piety: +' + stats.piety.regen.toFixed(1) + ' regen, -' + stats.piety.roomSpeed.toFixed(1) + '% speed, ' + stats.piety.wipeDodge.toFixed(1) + '% dodge, +' + stats.piety.xpBoost.toFixed(1) + '% XP' : '\u00A0'}
+      </div>
     </div>
   `;
 }
@@ -5039,15 +5036,15 @@ function PotionPanel({ potions, potionEffects, alchemistLevel, maxPotions, onUse
         })}
       </div>
       <div class="brew-timer">Next potion in ${brewRemaining}s</div>
-      ${potionEffects.dmgBoostTimer > 0 && html`
-        <div class="potion-effect ${dmgIntensity}">Damage Boost: x${formatNumber(1 + 0.5 * dmgMult)} (${dmgStacks} dose${dmgStacks !== 1 ? 's' : ''}) - ${Math.ceil(potionEffects.dmgBoostTimer)}s</div>
-      `}
-      ${potionEffects.speedBoostTimer > 0 && html`
-        <div class="potion-effect ${speedIntensity}">Speed Boost: x${formatNumber(1 + 0.5 * speedMult)} (${speedStacks} dose${speedStacks !== 1 ? 's' : ''}) - ${Math.ceil(potionEffects.speedBoostTimer)}s</div>
-      `}
-      ${shieldCount > 0 && html`
-        <div class="potion-effect ${shieldCount >= 5 ? 'potion-effect-high' : shieldCount >= 3 ? 'potion-effect-3' : 'potion-effect-1'}">Wipe Shield: ${shieldCount} charge${shieldCount !== 1 ? 's' : ''}</div>
-      `}
+      <div class="potion-effect ${dmgIntensity}" style=${{ visibility: potionEffects.dmgBoostTimer > 0 ? 'visible' : 'hidden', minHeight: '1.2em' }}>
+        ${potionEffects.dmgBoostTimer > 0 ? 'Damage Boost: x' + formatNumber(1 + 0.5 * dmgMult) + ' (' + dmgStacks + ' dose' + (dmgStacks !== 1 ? 's' : '') + ') - ' + Math.ceil(potionEffects.dmgBoostTimer) + 's' : '\u00A0'}
+      </div>
+      <div class="potion-effect ${speedIntensity}" style=${{ visibility: potionEffects.speedBoostTimer > 0 ? 'visible' : 'hidden', minHeight: '1.2em' }}>
+        ${potionEffects.speedBoostTimer > 0 ? 'Speed Boost: x' + formatNumber(1 + 0.5 * speedMult) + ' (' + speedStacks + ' dose' + (speedStacks !== 1 ? 's' : '') + ') - ' + Math.ceil(potionEffects.speedBoostTimer) + 's' : '\u00A0'}
+      </div>
+      <div class="potion-effect ${shieldCount >= 5 ? 'potion-effect-high' : shieldCount >= 3 ? 'potion-effect-3' : 'potion-effect-1'}" style=${{ visibility: shieldCount > 0 ? 'visible' : 'hidden', minHeight: '1.2em' }}>
+        ${shieldCount > 0 ? 'Wipe Shield: ' + shieldCount + ' charge' + (shieldCount !== 1 ? 's' : '') : '\u00A0'}
+      </div>
     </div>
   `;
 }
@@ -5742,13 +5739,11 @@ function MiniPotionBar({ potions, potionEffects, maxPotions, onUsePotion, onChug
           >Chug(${potions[t]})</button>
         `)}
       </div>
-      ${(dmgStacks > 0 || speedStacks > 0 || shieldCount > 0) && html`
-        <div style=${{ marginTop: '4px', fontSize: '0.7rem' }}>
-          ${dmgStacks > 0 && html`<span style=${{ color: '#ffa726', marginRight: '8px' }}>DMG x${dmgStacks}</span>`}
-          ${speedStacks > 0 && html`<span style=${{ color: '#29b6f6', marginRight: '8px' }}>SPD x${speedStacks}</span>`}
-          ${shieldCount > 0 && html`<span style=${{ color: '#e94560' }}>Shield x${shieldCount}</span>`}
-        </div>
-      `}
+      <div style=${{ marginTop: '4px', fontSize: '0.7rem', minHeight: '1em', visibility: (dmgStacks > 0 || speedStacks > 0 || shieldCount > 0) ? 'visible' : 'hidden' }}>
+        ${dmgStacks > 0 ? html`<span style=${{ color: '#ffa726', marginRight: '8px' }}>DMG x${dmgStacks}</span>` : ''}
+        ${speedStacks > 0 ? html`<span style=${{ color: '#29b6f6', marginRight: '8px' }}>SPD x${speedStacks}</span>` : ''}
+        ${shieldCount > 0 ? html`<span style=${{ color: '#e94560' }}>Shield x${shieldCount}</span>` : ''}
+      </div>
     </div>
   `;
 }
