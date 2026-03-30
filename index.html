@@ -1226,8 +1226,10 @@ const GUILD_MISSIONS = [
 // FORGE RECIPES
 // ============================================================
 
+const FORGE_REROLL_COST = { common: 10, uncommon: 20, rare: 40, epic: 80, legendary: 200, mythic: 500 };
+
 const FORGE_RECIPES = [
-  { id: 'reroll', name: 'Reroll Item', desc: 'Get a random item of chosen rarity', essenceCost: 25, gemCost: 0 },
+  { id: 'reroll', name: 'Reroll Item', desc: 'Get a random item (cost scales with rarity)', essenceCost: 0, gemCost: 0 },
   { id: 'transmute', name: 'Transmute', desc: 'Convert 100 essence into 1 gem', essenceCost: 100, gemCost: 0 },
   { id: 'enhance', name: 'Enhance Item', desc: '50% chance to double a random item bonus', essenceCost: 50, gemCost: 1 },
 ];
@@ -3518,21 +3520,23 @@ class GameEngine {
 
   forgeReroll(rarity) {
     if (!ITEMS_BY_RARITY) return null;
-    const recipe = FORGE_RECIPES[0];
-    if (this.state.essenceFromDuplicates < recipe.essenceCost) return null;
+    const cost = FORGE_REROLL_COST[rarity] || 25;
+    if (this.state.essenceFromDuplicates < cost) return null;
     const candidates = ITEMS_BY_RARITY[rarity];
     if (!candidates || candidates.length === 0) return null;
-    this.state.essenceFromDuplicates -= recipe.essenceCost;
+    this.state.essenceFromDuplicates -= cost;
     const item = candidates[Math.floor(this.rng.next() * candidates.length)];
     const isDuplicate = !!this.state.itemCollection[item.id];
+    let refund = 0;
     if (!isDuplicate) {
       this.state.itemCollection[item.id] = { collected: true };
       this.state.itemCollectionCount++;
     } else {
       const essenceByRarity = { common: 1, uncommon: 2, rare: 5, epic: 10, legendary: 25, mythic: 100 };
-      this.state.essenceFromDuplicates += (essenceByRarity[rarity] || 1);
+      refund = Math.max(1, Math.floor((essenceByRarity[rarity] || 1) * 0.25));
+      this.state.essenceFromDuplicates += refund;
     }
-    return { item, isDuplicate };
+    return { item, isDuplicate, cost, refund };
   }
 
   forgeTransmute() {
@@ -5475,7 +5479,7 @@ function EssenceForgePanel({ essence, gems, alchemistLevel, onReroll, onTransmut
           <div class="forge-item">
             <div class="forge-name">${FORGE_RECIPES[0].name}</div>
             <div class="forge-desc">${FORGE_RECIPES[0].desc}</div>
-            <div class="forge-cost">${FORGE_RECIPES[0].essenceCost} essence</div>
+            <div class="forge-cost">${FORGE_REROLL_COST[rerollRarity]} essence (${rerollRarity})</div>
             <div style=${{ display: 'flex', gap: '4px', flexWrap: 'wrap', marginTop: '4px' }}>
               ${rarities.map(r => html`
                 <button key=${r}
@@ -5485,8 +5489,8 @@ function EssenceForgePanel({ essence, gems, alchemistLevel, onReroll, onTransmut
                 >${r.charAt(0).toUpperCase()}</button>
               `)}
             </div>
-            <button class="btn btn-forge" disabled=${essence < 25} onClick=${() => onReroll(rerollRarity)}>
-              Reroll (${rerollRarity})
+            <button class="btn btn-forge" disabled=${essence < (FORGE_REROLL_COST[rerollRarity] || 25)} onClick=${() => onReroll(rerollRarity)}>
+              Reroll (${FORGE_REROLL_COST[rerollRarity]} essence)
             </button>
           </div>
           <div class="forge-item">
