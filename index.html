@@ -6081,40 +6081,79 @@ function EquipmentDetailPanel({ slot, info, level, cost, gold, onUpgrade, state 
   const c = CONFIG.combat;
 
   let breakdown = [];
+  // shared late multipliers
+  const ghLevel = state.buildings.guildHall ? state.buildings.guildHall.level : 0;
+  const ghMult = ghLevel > 0 ? 1 + ghLevel * 0.01 : 1;
+  const tavLevel = state.buildings.tavern ? state.buildings.tavern.level : 0;
+  const tavMult = tavLevel > 0 ? 1 + tavLevel * 0.02 : 1;
+  const collB = engine._getCollectionBonuses();
+  const comboFx = engine._getBlessingComboEffects();
+
   if (slot === 'weapon') {
-    breakdown = [
-      { label: 'Base Damage', value: formatNumber(c.basePlayerDmg) },
-      { label: 'Weapon Bonus', value: '+' + (state.upgrades.weapon.level * engine.getEquipBonusRate() * 100).toFixed(1) + '%' },
-      { label: 'Blacksmith Bonus', value: '+' + (state.buildings.blacksmith.level * 5) + '%' },
-      { label: 'Attack Blessing', value: state.blessings.attackBoost > 0 ? 'T' + state.blessings.attackBoost : '-' },
-      { label: 'Star Dust Bonus', value: '+' + (state.totalStarDust * 2) + '%' },
-    ];
+    const rate = engine.getEquipBonusRate();
+    const weaponMult = 1 + state.upgrades.weapon.level * rate;
+    const bsMult = 1 + state.buildings.blacksmith.level * 0.05;
+    const blessMult = engine._getBlessingEffect('attackBoost');
+    const sdMult = 1 + state.totalStarDust * 0.02;
+    const heroDmg = c.basePlayerDmg * weaponMult * bsMult * blessMult * sdMult;
+
+    const collDmgMult = 1 + collB.dmg / 100;
+    const comboAllMult = 1 + (comboFx.allStats || 0);
+    const comboDmgMult = 1 + (comboFx.dmg || 0);
+    let potionMult = 1;
     if (state.potionEffects && state.potionEffects.dmgBoostTimer > 0) {
       const stacks = state.potionEffects.dmgBoostStacks || 1;
-      const mult = engine._getPotionMultiplier(stacks);
-      breakdown.push({ label: 'Damage Potion (' + stacks + 'x)', value: '+' + Math.round(50 * mult) + '%' });
+      potionMult = 1 + 0.5 * engine._getPotionMultiplier(stacks);
     }
-    let partyDmg = 0;
-    for (const m of state.party) {
-      const cl = CONFIG.party.classes[m.classType];
-      if (cl) partyDmg += c.basePlayerDmg * cl.dmgMult * 0.5;
-    }
-    breakdown.push({ label: 'Party Damage', value: '+' + formatNumber(partyDmg) });
+    const medMult = (state.meditations && state.meditations.divineWrath) ? 1.25 : 1;
+    const lateMult = ghMult * tavMult * collDmgMult * comboAllMult * comboDmgMult * potionMult * medMult;
+    const partyDmgContrib = Math.max(0, stats.totalDmg - heroDmg * lateMult);
+
+    breakdown = [
+      { label: 'Base Damage', value: formatNumber(c.basePlayerDmg) },
+      { label: 'Weapon (Lv' + state.upgrades.weapon.level + ')', value: 'x' + weaponMult.toFixed(2) },
+      { label: 'Blacksmith (Lv' + state.buildings.blacksmith.level + ')', value: 'x' + bsMult.toFixed(2) },
+    ];
+    if (blessMult > 1) breakdown.push({ label: 'Attack Blessing T' + state.blessings.attackBoost, value: 'x' + blessMult.toFixed(2) });
+    if (sdMult > 1) breakdown.push({ label: 'Star Dust', value: 'x' + sdMult.toFixed(2) });
+    breakdown.push({ label: 'Hero Damage', value: formatNumber(heroDmg) });
+    if (state.party.length > 0) breakdown.push({ label: 'Party (' + state.party.length + ' members)', value: '+' + formatNumber(partyDmgContrib) });
+    if (ghMult > 1) breakdown.push({ label: 'Guild Hall', value: 'x' + ghMult.toFixed(2) });
+    if (tavMult > 1) breakdown.push({ label: 'Tavern', value: 'x' + tavMult.toFixed(2) });
+    if (collDmgMult > 1) breakdown.push({ label: 'Collection', value: 'x' + collDmgMult.toFixed(2) });
+    if (comboAllMult * comboDmgMult > 1.001) breakdown.push({ label: 'Blessing Combos', value: 'x' + (comboAllMult * comboDmgMult).toFixed(2) });
+    if (potionMult > 1) breakdown.push({ label: 'Damage Potion', value: 'x' + potionMult.toFixed(2) });
+    if (medMult > 1) breakdown.push({ label: 'Divine Wrath', value: 'x' + medMult.toFixed(2) });
     breakdown.push({ label: 'Total Damage', value: formatNumber(stats.totalDmg), total: true });
   } else {
+    const rate = engine.getEquipBonusRate();
+    const armorMult = 1 + state.upgrades.armor.level * rate;
+    const alchMult = 1 + (state.buildings.alchemist ? state.buildings.alchemist.level : 0) * 0.03;
+    const blessMult = engine._getBlessingEffect('defenseBoost');
+    const sdMult = 1 + state.totalStarDust * 0.02;
+    const devMult = (state.devotions && state.devotions.holyFortitude) ? 1.15 : 1;
+    const heroHP = c.basePlayerHP * armorMult * alchMult * blessMult * sdMult * devMult;
+
+    const collHPMult = 1 + collB.hp / 100;
+    const comboAllMult = 1 + (comboFx.allStats || 0);
+    const comboHPMult = 1 + (comboFx.hp || 0);
+    const lateMult = ghMult * tavMult * collHPMult * comboAllMult * comboHPMult;
+    const partyHPContrib = Math.max(0, stats.totalHP - heroHP * lateMult);
+
     breakdown = [
       { label: 'Base HP', value: formatNumber(c.basePlayerHP) },
-      { label: 'Armor Bonus', value: '+' + (state.upgrades.armor.level * engine.getEquipBonusRate() * 100).toFixed(1) + '%' },
-      { label: 'Alchemist Bonus', value: '+' + (state.buildings.alchemist.level * 3) + '%' },
-      { label: 'Defense Blessing', value: state.blessings.defenseBoost > 0 ? 'T' + state.blessings.defenseBoost : '-' },
-      { label: 'Star Dust Bonus', value: '+' + (state.totalStarDust * 2) + '%' },
+      { label: 'Armor (Lv' + state.upgrades.armor.level + ')', value: 'x' + armorMult.toFixed(2) },
+      { label: 'Alchemist (Lv' + ((state.buildings.alchemist ? state.buildings.alchemist.level : 0)) + ')', value: 'x' + alchMult.toFixed(2) },
     ];
-    let partyHP = 0;
-    for (const m of state.party) {
-      const cl = CONFIG.party.classes[m.classType];
-      if (cl) partyHP += c.basePlayerHP * cl.hpMult * 0.5;
-    }
-    breakdown.push({ label: 'Party HP', value: '+' + formatNumber(partyHP) });
+    if (blessMult > 1) breakdown.push({ label: 'Defense Blessing T' + state.blessings.defenseBoost, value: 'x' + blessMult.toFixed(2) });
+    if (sdMult > 1) breakdown.push({ label: 'Star Dust', value: 'x' + sdMult.toFixed(2) });
+    if (devMult > 1) breakdown.push({ label: 'Holy Fortitude', value: 'x1.15' });
+    breakdown.push({ label: 'Hero HP', value: formatNumber(heroHP) });
+    if (state.party.length > 0) breakdown.push({ label: 'Party (' + state.party.length + ' members)', value: '+' + formatNumber(partyHPContrib) });
+    if (ghMult > 1) breakdown.push({ label: 'Guild Hall', value: 'x' + ghMult.toFixed(2) });
+    if (tavMult > 1) breakdown.push({ label: 'Tavern', value: 'x' + tavMult.toFixed(2) });
+    if (collHPMult > 1) breakdown.push({ label: 'Collection', value: 'x' + collHPMult.toFixed(2) });
+    if (comboAllMult * comboHPMult > 1.001) breakdown.push({ label: 'Blessing Combos', value: 'x' + (comboAllMult * comboHPMult).toFixed(2) });
     breakdown.push({ label: 'Total HP', value: formatNumber(stats.totalHP), total: true });
   }
 
