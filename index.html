@@ -249,6 +249,24 @@
   .btn-upgrade:hover:not(:disabled) {
     background: #2e7d32;
   }
+  .btn-bulk {
+    padding: 4px 8px;
+    font-size: 0.7rem;
+    background: #1a5276;
+    border-color: #2980b9;
+    min-width: 50px;
+    color: #fff;
+    border: 1px solid #2980b9;
+    border-radius: 4px;
+    cursor: pointer;
+  }
+  .btn-bulk:hover:not(:disabled) {
+    background: #2980b9;
+  }
+  .btn-bulk:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
   .btn-bulk-upgrade {
     background: linear-gradient(135deg, #1b5e20, #2e7d32);
     border: 1px solid #43a047;
@@ -3422,6 +3440,29 @@ class GameEngine {
     return { spent, count };
   }
 
+  bulkUpgradeSingle(type, name) {
+    const budget = Math.floor(this.state.gold * 0.5);
+    let spent = 0;
+    let count = 0;
+    while (true) {
+      const cost = this.getCost(type, name);
+      if (cost > budget - spent) break;
+      if (type === 'building') {
+        if (!this.state.buildings[name] || !this.state.buildings[name].unlocked) break;
+        this.state.buildings[name].level++;
+      } else if (type === 'upgrade') {
+        if (!this.state.upgrades[name]) break;
+        this.state.upgrades[name].level++;
+      } else {
+        break;
+      }
+      spent += cost;
+      count++;
+    }
+    this.state.gold -= spent;
+    return { spent, count };
+  }
+
   getMaxPartySize() {
     return 4 + (this.state.guildUpgrades ? this.state.guildUpgrades.partySizeLimit : 0);
   }
@@ -5051,8 +5092,9 @@ function Header({ gold, gems, faith, showFaith, starDust, totalStarDust, showSta
   `;
 }
 
-function BuildingPanel({ id, info, level, cost, gold, onUpgrade }) {
+function BuildingPanel({ id, info, level, cost, gold, onUpgrade, onBulkUpgrade }) {
   const canAfford = gold >= cost;
+  const canBulk = Math.floor(gold * 0.5) >= cost;
   return html`
     <div class="card">
       <div class="upgrade-panel">
@@ -5061,14 +5103,24 @@ function BuildingPanel({ id, info, level, cost, gold, onUpgrade }) {
           <span class="upgrade-level">Level ${level}</span>
           <div class="upgrade-desc">${info.desc}</div>
         </div>
-        <button
-          class="btn btn-upgrade"
-          disabled=${!canAfford}
-          onClick=${() => onUpgrade(id)}
-        >
-          Upgrade
-          <span class="btn-cost">${formatNumber(cost)} gold</span>
-        </button>
+        <div style=${{ display: 'flex', gap: '4px' }}>
+          <button
+            class="btn btn-upgrade"
+            disabled=${!canAfford}
+            onClick=${() => onUpgrade(id)}
+          >
+            Upgrade
+            <span class="btn-cost">${formatNumber(cost)} gold</span>
+          </button>
+          <button
+            class="btn btn-bulk"
+            disabled=${!canBulk}
+            onClick=${() => onBulkUpgrade(id)}
+            title="Spend 50% of gold on this building"
+          >
+            Bulk
+          </button>
+        </div>
       </div>
     </div>
   `;
@@ -6074,7 +6126,7 @@ function GuildUpgradesPanel({ gems, guildUpgrades, onPurchase, guildHallLevel })
   `;
 }
 
-function EquipmentDetailPanel({ slot, info, level, cost, gold, onUpgrade, state }) {
+function EquipmentDetailPanel({ slot, info, level, cost, gold, onUpgrade, onBulkUpgrade, state }) {
   const [showDetail, setShowDetail] = useState(false);
   const canAfford = gold >= cost;
   const stats = engine._calculatePlayerStats();
@@ -6183,14 +6235,24 @@ function EquipmentDetailPanel({ slot, info, level, cost, gold, onUpgrade, state 
             ${showDetail ? 'Hide details' : 'Show details'}
           </div>
         </div>
-        <button
-          class="btn btn-upgrade"
-          disabled=${!canAfford}
-          onClick=${() => onUpgrade(slot)}
-        >
-          Upgrade
-          <span class="btn-cost">${formatNumber(cost)} gold</span>
-        </button>
+        <div style=${{ display: 'flex', gap: '4px' }}>
+          <button
+            class="btn btn-upgrade"
+            disabled=${!canAfford}
+            onClick=${() => onUpgrade(slot)}
+          >
+            Upgrade
+            <span class="btn-cost">${formatNumber(cost)} gold</span>
+          </button>
+          <button
+            class="btn btn-bulk"
+            disabled=${Math.floor(gold * 0.5) < cost}
+            onClick=${() => onBulkUpgrade(slot)}
+            title="Spend 50% of gold on this equipment"
+          >
+            Bulk
+          </button>
+        </div>
       </div>
       ${showDetail && html`
         <div class="stat-breakdown">
@@ -6688,6 +6750,22 @@ function App() {
     if (result.count > 0) {
       soundEngine.play('upgrade');
       addToast('achievement', 'Bulk upgraded! ' + result.count + ' upgrades for ' + formatNumber(result.spent) + ' gold');
+    }
+  }, []);
+
+  const handleBulkBuildingUpgrade = useCallback((name) => {
+    const result = engine.bulkUpgradeSingle('building', name);
+    if (result.count > 0) {
+      soundEngine.play('upgrade');
+      addToast('achievement', BUILDING_INFO[name].name + ' +' + result.count + ' levels (' + formatNumber(result.spent) + ' gold)');
+    }
+  }, []);
+
+  const handleBulkEquipmentUpgrade = useCallback((slot) => {
+    const result = engine.bulkUpgradeSingle('upgrade', slot);
+    if (result.count > 0) {
+      soundEngine.play('upgrade');
+      addToast('achievement', UPGRADE_INFO[slot].name + ' +' + result.count + ' levels (' + formatNumber(result.spent) + ' gold)');
     }
   }, []);
 
@@ -7280,6 +7358,7 @@ function App() {
                     cost=${engine.getCost('building', name)}
                     gold=${s.gold}
                     onUpgrade=${handleBuildingUpgrade}
+                    onBulkUpgrade=${handleBulkBuildingUpgrade}
                   />
                 </div>
               `)}
@@ -7293,6 +7372,7 @@ function App() {
               cost=${engine.getCost('upgrade', 'weapon')}
               gold=${s.gold}
               onUpgrade=${handleEquipmentUpgrade}
+              onBulkUpgrade=${handleBulkEquipmentUpgrade}
               state=${s}
             />
 
@@ -7304,6 +7384,7 @@ function App() {
               cost=${engine.getCost('upgrade', 'armor')}
               gold=${s.gold}
               onUpgrade=${handleEquipmentUpgrade}
+              onBulkUpgrade=${handleBulkEquipmentUpgrade}
               state=${s}
             />
 
@@ -7315,6 +7396,7 @@ function App() {
               cost=${engine.getCost('upgrade', 'equipment')}
               gold=${s.gold}
               onUpgrade=${handleEquipmentUpgrade}
+              onBulkUpgrade=${handleBulkEquipmentUpgrade}
               state=${s}
             />
 
