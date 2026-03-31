@@ -6458,6 +6458,8 @@ function EssenceForgePanel({ essence, gems, alchemistLevel, onReroll, onTransmut
   const [open, setOpen] = useState(false);
   const [rerollRarity, setRerollRarity] = useState('rare');
   const [selectedEnhanceItem, setSelectedEnhanceItem] = useState(null);
+  const [enhanceRarityFilter, setEnhanceRarityFilter] = useState('all');
+  const [enhanceSearch, setEnhanceSearch] = useState('');
   const rarities = ['common', 'uncommon', 'rare', 'epic', 'legendary', 'mythic'];
   const hasItemsOfRarity = (r) => {
     if (!ITEMS_BY_RARITY || !ITEMS_BY_RARITY[r]) return false;
@@ -6472,6 +6474,16 @@ function EssenceForgePanel({ essence, gems, alchemistLevel, onReroll, onTransmut
     if (item && itemCollection[idStr]) {
       const tier = itemCollection[idStr].enhanceTier || 0;
       if (tier < 10) collectedByRarity[item.rarity].push({ ...item, currentTier: tier });
+    }
+  }
+
+  const filteredEnhanceItems = [];
+  const filterRarities = enhanceRarityFilter === 'all' ? rarities : [enhanceRarityFilter];
+  for (const r of filterRarities) {
+    for (const it of collectedByRarity[r]) {
+      if (!enhanceSearch || it.name.toLowerCase().includes(enhanceSearch.toLowerCase())) {
+        filteredEnhanceItems.push(it);
+      }
     }
   }
 
@@ -6522,18 +6534,36 @@ function EssenceForgePanel({ essence, gems, alchemistLevel, onReroll, onTransmut
           <div class="forge-item">
             <div class="forge-name">${FORGE_RECIPES[2].name}</div>
             <div class="forge-desc">${FORGE_RECIPES[2].desc}</div>
+            <div style=${{ display: 'flex', gap: '4px', flexWrap: 'wrap', marginTop: '4px' }}>
+              <button
+                class="btn btn-forge ${enhanceRarityFilter === 'all' ? 'active' : ''}"
+                style=${{ fontSize: '0.65rem', padding: '2px 4px', background: enhanceRarityFilter === 'all' ? '#6a1b9a' : undefined }}
+                onClick=${() => { setEnhanceRarityFilter('all'); if (selectedEnhanceItem != null && !filteredEnhanceItems.some(it => it.id === selectedEnhanceItem)) setSelectedEnhanceItem(null); }}
+              >All</button>
+              ${rarities.map(r => html`
+                <button key=${r}
+                  class="btn btn-forge ${enhanceRarityFilter === r ? 'active' : ''}"
+                  style=${{ fontSize: '0.65rem', padding: '2px 4px', background: enhanceRarityFilter === r ? '#6a1b9a' : undefined, opacity: collectedByRarity[r].length > 0 ? 1 : 0.3 }}
+                  disabled=${collectedByRarity[r].length === 0}
+                  onClick=${() => { setEnhanceRarityFilter(r); setSelectedEnhanceItem(null); }}
+                >${r.charAt(0).toUpperCase()}</button>
+              `)}
+            </div>
+            <div style=${{ marginTop: '4px' }}>
+              <input type="text" placeholder="Search items..."
+                style=${{ width: '100%', padding: '4px', background: '#16213e', color: '#e0e0e0', border: '1px solid #0f3460', borderRadius: '4px', fontSize: '0.75rem', boxSizing: 'border-box' }}
+                value=${enhanceSearch}
+                onInput=${(e) => { setEnhanceSearch(e.target.value); setSelectedEnhanceItem(null); }}
+              />
+            </div>
             <div style=${{ marginTop: '4px' }}>
               <select style=${{ width: '100%', padding: '4px', background: '#16213e', color: '#e0e0e0', border: '1px solid #0f3460', borderRadius: '4px', fontSize: '0.75rem' }}
                 onChange=${(e) => setSelectedEnhanceItem(e.target.value ? parseInt(e.target.value) : null)}
                 value=${selectedEnhanceItem != null ? selectedEnhanceItem : ''}>
-                <option value="">-- Select item --</option>
-                ${rarities.map(r => {
-                  const items = collectedByRarity[r];
-                  if (items.length === 0) return null;
-                  return items.map(it => html`
-                    <option key=${it.id} value=${it.id}>[${r.charAt(0).toUpperCase()}] ${it.name} +${it.currentTier}</option>
-                  `);
-                })}
+                <option value="">-- Select item (${filteredEnhanceItems.length}) --</option>
+                ${filteredEnhanceItems.map(it => html`
+                  <option key=${it.id} value=${it.id}>[${it.rarity.charAt(0).toUpperCase()}] ${it.name} +${it.currentTier}</option>
+                `)}
               </select>
             </div>
             ${selectedItem && html`
