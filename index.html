@@ -6951,6 +6951,14 @@ function App() {
             soundEngine.play('milestone');
           }
         }
+        if (events.combatRound && events.combatRound.events) {
+          for (const e of events.combatRound.events) {
+            if (e.type === 'wipeDodge') {
+              if (e.source === 'piety') addToast('milestone', 'Divine intervention! The party fights on!');
+              else if (e.source === 'potion') addToast('milestone', 'Potion shield! The party fights on!');
+            }
+          }
+        }
       }
 
       // toasts for combat events
@@ -6967,14 +6975,6 @@ function App() {
       }
       if (engine.state.totalDeaths > prevDeaths) {
         soundEngine.play('wipe');
-      }
-      if (events.combatRound && events.combatRound.events) {
-        for (const e of events.combatRound.events) {
-          if (e.type === 'wipeDodge') {
-            if (e.source === 'piety') addToast('milestone', 'Divine intervention! The party fights on!');
-            else if (e.source === 'potion') addToast('milestone', 'Potion shield! The party fights on!');
-          }
-        }
       }
       // item drop toast
       if (engine.lastRunResult && engine.lastRunResult.itemDrop) {
