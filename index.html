@@ -2582,6 +2582,7 @@ class GameEngine {
         wipeCooldown: 0,
         inCombat: false,
         combatState: null,
+        combatPendingClear: false,
       },
 
       blessings: {
@@ -2680,6 +2681,7 @@ class GameEngine {
     if (this.state.dungeon) {
       this.state.dungeon.inCombat = false;
       this.state.dungeon.combatState = null;
+      this.state.dungeon.combatPendingClear = false;
     }
   }
 
@@ -4343,6 +4345,11 @@ class GameEngine {
 
     // dungeon auto-progress
     if (this.state.dungeon.isRunning) {
+      // clear combat display from previous tick's ended combat
+      if (this.state.dungeon.combatPendingClear) {
+        this.state.dungeon.combatState = null;
+        this.state.dungeon.combatPendingClear = false;
+      }
       // wipe cooldown
       if (this.state.dungeon.wipeCooldown > 0) {
         this.state.dungeon.wipeCooldown = Math.max(0, this.state.dungeon.wipeCooldown - deltaSeconds);
@@ -4354,13 +4361,13 @@ class GameEngine {
           const roundResult = this._resolveOneRound();
           events.combatRound = roundResult;
           if (roundResult.combatEnded) {
-            this.state.dungeon.inCombat = false;
-            this.state.dungeon.combatState = null;
             if (roundResult.won) {
               this.lastRunResult = this._processCombatWin(roundResult);
             } else {
               this.lastRunResult = this._processCombatLoss(roundResult);
             }
+            this.state.dungeon.inCombat = false;
+            this.state.dungeon.combatPendingClear = true;
             break;
           }
         }
@@ -4395,7 +4402,7 @@ class GameEngine {
         const equipBonuses = this._getEquipmentBonuses();
         if (equipBonuses.roomSpeedPct > 0) roomTime /= (1 + equipBonuses.roomSpeedPct / 100);
 
-        if (this.state.dungeon.roomTimer >= roomTime) {
+        if (this.state.dungeon.roomTimer >= roomTime && !this.state.dungeon.combatPendingClear) {
           this.state.dungeon.roomTimer -= roomTime;
           this._startCombat();
         }
@@ -4807,6 +4814,7 @@ function migrateSave(save) {
       if (s.dungeon.inCombat === undefined) s.dungeon.inCombat = false;
       s.dungeon.inCombat = false;
       s.dungeon.combatState = null;
+      s.dungeon.combatPendingClear = false;
     }
     save.version = 12;
   }
@@ -5096,7 +5104,7 @@ function DungeonStatus({ dungeon, roomsInFloor }) {
   const roomsToBoss = isBossFloor ? Math.max(0, bossRoom - dungeon.currentRoom) : -1;
   const atBoss = isBossFloor && dungeon.currentRoom === bossRoom;
 
-  const cs = dungeon.inCombat && dungeon.combatState ? dungeon.combatState : null;
+  const cs = (dungeon.inCombat || dungeon.combatPendingClear) && dungeon.combatState ? dungeon.combatState : null;
   const playerHpPct = cs ? Math.max(0, cs.playerHP / cs.playerMaxHP * 100) : 0;
   const enemyHpPct = cs ? Math.max(0, cs.enemyHP / cs.enemyMaxHP * 100) : 0;
 
