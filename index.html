@@ -465,6 +465,17 @@
     50% { opacity: 0.5; }
   }
 
+  /* Combat HP bars */
+  .combat-bars { margin-top: 8px; }
+  .combat-bar-row { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+  .combat-bar-label { font-size: 0.7rem; width: 50px; color: #888; }
+  .combat-bar-track { flex: 1; height: 10px; background: #0f3460; border-radius: 5px; overflow: hidden; }
+  .combat-bar-fill-player { height: 100%; background: #66bb6a; border-radius: 5px; transition: width 0.15s; }
+  .combat-bar-fill-enemy { height: 100%; background: #ef5350; border-radius: 5px; transition: width 0.15s; }
+  .combat-bar-fill-boss { background: #b71c1c; }
+  .combat-bar-value { font-size: 0.7rem; font-family: 'Courier New', monospace; width: 60px; text-align: right; }
+  .combat-round { font-size: 0.75rem; color: #888; margin-top: 4px; }
+
   /* Synergy codex */
   .synergy-list {
     display: flex;
@@ -2561,6 +2572,8 @@ class GameEngine {
         isRunning: true,
         lastWipeFloor: 0,
         wipeCooldown: 0,
+        inCombat: false,
+        combatState: null,
       },
 
       blessings: {
@@ -2652,6 +2665,11 @@ class GameEngine {
 
   loadState(saved) {
     this.state = JSON.parse(JSON.stringify(saved));
+    // never resume combat across sessions
+    if (this.state.dungeon) {
+      this.state.dungeon.inCombat = false;
+      this.state.dungeon.combatState = null;
+    }
   }
 
   getCost(type, name) {
@@ -2947,8 +2965,11 @@ class GameEngine {
         return { won: true, isBoss, playerHPRemaining: playerHP, playerHPMax: player.totalHP, rounds: round + 1 };
       }
 
-      // enemy attacks
-      playerHP -= enemy.dmg;
+      // enemy attacks with soft cap
+      const rawEnemyDmg = enemy.dmg;
+      const dmgCap = player.totalHP * 0.6;
+      const cappedDmg = Math.min(rawEnemyDmg, dmgCap) + Math.max(0, rawEnemyDmg - dmgCap) * 0.2;
+      playerHP -= cappedDmg;
 
       // regen
       playerHP += player.regenPerSec;
@@ -2968,7 +2989,199 @@ class GameEngine {
     return 5 + (floor * 37 % 6);
   }
 
-  _resolveCurrentRoom() {
+  _startCombat() {
+    const floor = this.state.dungeon.currentFloor;
+    const room = this.state.dungeon.currentRoom;
+    const isBoss = (floor % this.config.dungeon.bossInterval === 0) && (room === this._getRoomsForFloor(floor) - 1);
+    const player = this._calculatePlayerStats();
+    const enemy = this._getEnemyStats(floor, isBoss);
+
+    this.state.dungeon.inCombat = true;
+    this.state.dungeon.combatState = {
+      playerHP: player.totalHP,
+      playerMaxHP: player.totalHP,
+      enemyHP: enemy.hp,
+      enemyMaxHP: enemy.hp,
+      enemyDmg: enemy.dmg,
+      playerStats: player,
+      floor: floor,
+      room: room,
+      round: 0,
+      isBoss: isBoss,
+    };
+  }
+
+  _resolveOneRound() {
+    const cs = this.state.dungeon.combatState;
+    const player = cs.playerStats;
+    const events = [];
+    cs.round++;
+
+    // player attacks
+    const roll = this.rng.next();
+    const isCrit = roll < player.totalCritChance;
+    const playerDmg = player.totalDmg * (isCrit ? this.config.combat.critMultiplier : 1);
+    cs.enemyHP -= playerDmg;
+    events.push({ type: 'playerAttack', dmg: playerDmg, crit: isCrit });
+
+    if (cs.enemyHP <= 0) {
+      cs.enemyHP = 0;
+      return { combatEnded: true, won: true, isBoss: cs.isBoss, rounds: cs.round, events, floor: cs.floor, room: cs.room };
+    }
+
+    // enemy attacks with dodge check
+    const dodgeChance = (player.piety && player.piety.wipeDodge) ? player.piety.wipeDodge / 100 : 0;
+    const dodged = this.rng.next() < dodgeChance;
+
+    if (!dodged) {
+      // damage variance: 0.8 to 1.2
+      const variance = 0.8 + this.rng.next() * 0.4;
+      const rawDmg = cs.enemyDmg * variance;
+      // soft cap: cap = maxHP * 0.6
+      const cap = cs.playerMaxHP * 0.6;
+      const effectiveDmg = Math.min(rawDmg, cap) + Math.max(0, rawDmg - cap) * 0.2;
+      cs.playerHP -= effectiveDmg;
+      events.push({ type: 'enemyAttack', dmg: effectiveDmg, dodged: false });
+    } else {
+      events.push({ type: 'enemyAttack', dmg: 0, dodged: true });
+    }
+
+    // regen: at least 1% of maxHP
+    const regenAmount = Math.max(player.regenPerSec, cs.playerMaxHP * 0.01);
+    cs.playerHP += regenAmount;
+    cs.playerHP = Math.min(cs.playerHP, cs.playerMaxHP);
+
+    if (cs.playerHP <= 0) {
+      cs.playerHP = 0;
+      return { combatEnded: true, won: false, isBoss: cs.isBoss, rounds: cs.round, events, floor: cs.floor, room: cs.room };
+    }
+
+    // stalemate check
+    if (cs.round >= 200) {
+      return { combatEnded: true, won: false, isBoss: cs.isBoss, rounds: cs.round, events, floor: cs.floor, room: cs.room };
+    }
+
+    return { combatEnded: false, won: false, isBoss: cs.isBoss, rounds: cs.round, events, floor: cs.floor, room: cs.room };
+  }
+
+  _processCombatWin(result) {
+    const floor = result.floor;
+    const room = result.room;
+    const output = { won: true, goldEarned: 0, lootDropped: false, lootGold: 0, isBoss: result.isBoss, gemEarned: false, wiped: false, floor, room };
+
+    this.state.totalKills++;
+
+    // gold reward
+    const goldReward = this.getGoldPerRoom(floor);
+    this.state.gold += goldReward;
+    this.state.totalGoldEarned += goldReward;
+    output.goldEarned = goldReward;
+
+    // boss rewards
+    if (result.isBoss) {
+      this.state.gems += this.config.economy.gemPerBoss;
+      this.state.totalBossKills++;
+      output.gemEarned = true;
+
+      if (this.state.devotions && this.state.devotions.sacredWealth) {
+        if (this.rng.next() < 0.20) {
+          this.state.gems += 1;
+          output.bonusGem = true;
+        }
+      }
+    }
+
+    // loot
+    if (result.isBoss && this.config.economy.bossLootGuaranteed) {
+      // boss loot handled by gold reward scaling
+    } else if (this.rng.next() < this.config.economy.lootDropChance + (this.state.guildUpgrades ? this.state.guildUpgrades.lootLuck * 0.1 : 0)) {
+      const bonusGold = goldReward * 0.5;
+      this.state.gold += bonusGold;
+      this.state.totalGoldEarned += bonusGold;
+      output.lootDropped = true;
+      output.lootGold = bonusGold;
+    }
+
+    // track mission progress
+    if (this.state.guildMissions && this.state.guildMissions.active) {
+      const mp = this.state.guildMissions.progress;
+      mp.rooms = (mp.rooms || 0) + 1;
+      if (result.isBoss) mp.bossKills = (mp.bossKills || 0) + 1;
+    }
+
+    // award party XP
+    output.levelUps = this._awardPartyXP(floor);
+
+    // roll for item drop
+    output.itemDrop = this._rollItemDrop(floor, result.isBoss);
+
+    // track item found for mission
+    if (output.itemDrop && this.state.guildMissions && this.state.guildMissions.active) {
+      this.state.guildMissions.progress.itemsFound = (this.state.guildMissions.progress.itemsFound || 0) + 1;
+    }
+
+    // advance room
+    this.state.dungeon.currentRoom++;
+    if (this.state.dungeon.currentRoom >= this._getRoomsForFloor(floor)) {
+      this.state.dungeon.currentFloor++;
+      this.state.dungeon.currentRoom = 0;
+      if (this.state.dungeon.currentFloor > this.state.dungeon.maxFloor) {
+        this.state.dungeon.maxFloor = this.state.dungeon.currentFloor;
+      }
+    }
+
+    return output;
+  }
+
+  _processCombatLoss(result) {
+    const floor = result.floor;
+    const room = result.room;
+    const output = { won: false, goldEarned: 0, lootDropped: false, lootGold: 0, isBoss: result.isBoss, gemEarned: false, wiped: false, floor, room };
+
+    // Piety wipe dodge
+    let dodgeChance = this._getPietyBonuses().wipeDodge;
+    if (this.state.meditations && this.state.meditations.innerPeace) dodgeChance += 3;
+    if (dodgeChance > 0 && this.rng.next() * 100 < dodgeChance) {
+      output.won = true;
+      output.dodged = true;
+      this.state.dungeon.currentRoom++;
+      if (this.state.dungeon.currentRoom >= this._getRoomsForFloor(floor)) {
+        this.state.dungeon.currentFloor++;
+        this.state.dungeon.currentRoom = 0;
+        if (this.state.dungeon.currentFloor > this.state.dungeon.maxFloor) {
+          this.state.dungeon.maxFloor = this.state.dungeon.currentFloor;
+        }
+      }
+      return output;
+    }
+
+    // HP potion wipe shield
+    if (this.state.potionEffects && this.state.potionEffects.wipeShieldCount > 0) {
+      this.state.potionEffects.wipeShieldCount--;
+      output.won = true;
+      output.shieldUsed = true;
+      this.state.dungeon.currentRoom++;
+      if (this.state.dungeon.currentRoom >= this._getRoomsForFloor(floor)) {
+        this.state.dungeon.currentFloor++;
+        this.state.dungeon.currentRoom = 0;
+        if (this.state.dungeon.currentFloor > this.state.dungeon.maxFloor) {
+          this.state.dungeon.maxFloor = this.state.dungeon.currentFloor;
+        }
+      }
+      return output;
+    }
+
+    this.state.dungeon.lastWipeFloor = floor;
+    this.state.totalDeaths++;
+    output.wiped = true;
+    const checkpoint = Math.max(1, Math.floor((floor - 1) / this.config.dungeon.checkpointInterval) * this.config.dungeon.checkpointInterval);
+    this.state.dungeon.currentFloor = checkpoint;
+    this.state.dungeon.currentRoom = 0;
+    this.state.dungeon.wipeCooldown = 3;
+    return output;
+  }
+
+  _resolveCurrentRoomOld() {
     const floor = this.state.dungeon.currentFloor;
     const room = this.state.dungeon.currentRoom;
     const result = { won: false, goldEarned: 0, lootDropped: false, lootGold: 0, isBoss: false, gemEarned: false, wiped: false, floor, room };
@@ -4085,7 +4298,21 @@ class GameEngine {
       // wipe cooldown
       if (this.state.dungeon.wipeCooldown > 0) {
         this.state.dungeon.wipeCooldown = Math.max(0, this.state.dungeon.wipeCooldown - deltaSeconds);
-      } else {
+      }
+
+      if (this.state.dungeon.inCombat) {
+        const roundResult = this._resolveOneRound();
+        events.combatRound = roundResult;
+        if (roundResult.combatEnded) {
+          this.state.dungeon.inCombat = false;
+          this.state.dungeon.combatState = null;
+          if (roundResult.won) {
+            this.lastRunResult = this._processCombatWin(roundResult);
+          } else {
+            this.lastRunResult = this._processCombatLoss(roundResult);
+          }
+        }
+      } else if (this.state.dungeon.wipeCooldown <= 0) {
         this.state.dungeon.roomTimer += deltaSeconds;
         let roomTime = this.config.dungeon.baseRoomTime / (1 + this.state.buildings.blacksmith.level * 0.02);
         if (this.state.permanentUpgrades && this.state.permanentUpgrades.startingSpeed > 0) {
@@ -4116,10 +4343,9 @@ class GameEngine {
         const equipBonuses = this._getEquipmentBonuses();
         if (equipBonuses.roomSpeedPct > 0) roomTime /= (1 + equipBonuses.roomSpeedPct / 100);
 
-        while (this.state.dungeon.roomTimer >= roomTime) {
+        if (this.state.dungeon.roomTimer >= roomTime) {
           this.state.dungeon.roomTimer -= roomTime;
-          this.lastRunResult = this._resolveCurrentRoom();
-          if (this.lastRunResult.wiped) break;
+          this._startCombat();
         }
       }
     }
@@ -4225,8 +4451,8 @@ const CONFIG = {
     critChance: 0.05,
     critMultiplier: 1.5,
     roomsPerFloor: 7,
-    bossHPMultiplier: 3.0,
-    bossDmgMultiplier: 1.5,
+    bossHPMultiplier: 5.0,
+    bossDmgMultiplier: 1.2,
   },
 
   economy: {
@@ -4401,7 +4627,7 @@ function formatDuration(seconds) {
 // ============================================================
 
 const SAVE_KEY = 'dungster-save';
-const SAVE_VERSION = 11;
+const SAVE_VERSION = 12;
 
 function saveGame(engine) {
   const save = {
@@ -4506,6 +4732,15 @@ function migrateSave(save) {
     const s = save.state;
     if (s.upgrades && !s.upgrades.equipment) s.upgrades.equipment = { level: 0 };
     save.version = 11;
+  }
+  if (save.version === 11) {
+    const s = save.state;
+    if (s.dungeon) {
+      if (s.dungeon.inCombat === undefined) s.dungeon.inCombat = false;
+      s.dungeon.inCombat = false;
+      s.dungeon.combatState = null;
+    }
+    save.version = 12;
   }
   return save;
 }
@@ -4774,6 +5009,10 @@ function DungeonStatus({ dungeon, roomsInFloor }) {
   const roomsToBoss = isBossFloor ? Math.max(0, bossRoom - dungeon.currentRoom) : -1;
   const atBoss = isBossFloor && dungeon.currentRoom === bossRoom;
 
+  const cs = dungeon.inCombat && dungeon.combatState ? dungeon.combatState : null;
+  const playerHpPct = cs ? Math.max(0, cs.playerHP / cs.playerMaxHP * 100) : 0;
+  const enemyHpPct = cs ? Math.max(0, cs.enemyHP / cs.enemyMaxHP * 100) : 0;
+
   return html`
     <div class="card">
       <div class="card-title">Dungeon</div>
@@ -4794,9 +5033,29 @@ function DungeonStatus({ dungeon, roomsInFloor }) {
           <div class="progress-fill" style=${{ width: progressPct + '%', background: isBossFloor ? '#e94560' : undefined }}></div>
         </div>
       </div>
-      <div class="boss-warning stable-slot" style=${{ marginTop: '6px', visibility: (atBoss || (isBossFloor && !atBoss && roomsToBoss <= 2 && roomsToBoss > 0)) ? 'visible' : 'hidden' }}>
-        ${atBoss ? 'BOSS FIGHT' : isBossFloor && roomsToBoss > 0 ? 'Boss in ' + roomsToBoss + ' room' + (roomsToBoss > 1 ? 's' : '') + '...' : '\u00A0'}
-      </div>
+      ${cs ? html`
+        <div class="combat-bars">
+          <div class="combat-bar-row">
+            <span class="combat-bar-label">Party</span>
+            <div class="combat-bar-track">
+              <div class="combat-bar-fill-player" style=${{ width: playerHpPct + '%' }}></div>
+            </div>
+            <span class="combat-bar-value">${formatNumber(cs.playerHP)}</span>
+          </div>
+          <div class="combat-bar-row">
+            <span class="combat-bar-label">${cs.isBoss ? 'BOSS' : 'Enemy'}</span>
+            <div class="combat-bar-track">
+              <div class="${cs.isBoss ? 'combat-bar-fill-enemy combat-bar-fill-boss' : 'combat-bar-fill-enemy'}" style=${{ width: enemyHpPct + '%' }}></div>
+            </div>
+            <span class="combat-bar-value">${formatNumber(cs.enemyHP)}</span>
+          </div>
+          <div class="combat-round">Round ${cs.round}${cs.isBoss ? ' -- BOSS' : ''}</div>
+        </div>
+      ` : html`
+        <div class="boss-warning stable-slot" style=${{ marginTop: '6px', visibility: (atBoss || (isBossFloor && !atBoss && roomsToBoss <= 2 && roomsToBoss > 0)) ? 'visible' : 'hidden' }}>
+          ${atBoss ? 'BOSS FIGHT' : isBossFloor && roomsToBoss > 0 ? 'Boss in ' + roomsToBoss + ' room' + (roomsToBoss > 1 ? 's' : '') + '...' : '\u00A0'}
+        </div>
+      `}
     </div>
   `;
 }
@@ -5212,10 +5471,10 @@ function PartyPanel({ gold, gems, starDust, party, recruitCost, onRecruit, maxPa
   `;
 }
 
-function PlayerStats({ stats }) {
-  const maxStat = Math.max(stats.totalHP, stats.totalDmg, 1);
-  const hpPct = Math.min(100, (stats.totalHP / maxStat) * 100);
-  const dmgPct = Math.min(100, (stats.totalDmg / maxStat) * 100);
+function PlayerStats({ stats, enemyHP }) {
+  const enemyRef = Math.max(enemyHP || 1, 1);
+  const hpPct = Math.min(100, (stats.totalHP / (enemyRef * 3)) * 100);
+  const dmgPct = Math.min(100, (stats.totalDmg / enemyRef) * 100);
   const frontHP = stats.frontHP || stats.totalHP;
   const backHP = stats.backHP || 0;
   return html`
@@ -6669,7 +6928,7 @@ function App() {
           roomsInFloor=${roomsInFloor}
         />
 
-        <${PlayerStats} stats=${playerStats} />
+        <${PlayerStats} stats=${playerStats} enemyHP=${engine._getEnemyStats(s.dungeon.currentFloor, false).hp} />
 
         <div class="action-bar">
           ${alchemistUnlocked && html`
