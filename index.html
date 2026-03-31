@@ -287,26 +287,21 @@
     opacity: 0.4;
     cursor: not-allowed;
   }
-  .btn-bulk-upgrade {
-    background: linear-gradient(135deg, #1b5e20, #2e7d32);
-    border: 1px solid #43a047;
-    color: #fff;
-    padding: 8px 16px;
+  .town-mission-banner {
+    background: linear-gradient(135deg, #1a3a5c, #16213e);
+    border: 1px solid #0f3460;
+    border-radius: 6px;
+    padding: 8px 12px;
+    margin-bottom: 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
     font-size: 0.8rem;
-    width: auto;
-    max-width: 300px;
-    margin: 0 auto 12px;
-    display: block;
-    cursor: pointer;
-    border-radius: 4px;
   }
-  .btn-bulk-upgrade:hover:not(:disabled) {
-    background: linear-gradient(135deg, #2e7d32, #388e3c);
-  }
-  .btn-bulk-upgrade:disabled {
-    opacity: 0.4;
-    cursor: not-allowed;
-  }
+  .town-mission-label { color: #888; text-transform: uppercase; font-size: 0.65rem; letter-spacing: 1px; }
+  .town-mission-name { color: #ffa726; font-weight: bold; }
+  .town-mission-progress { color: #4fc3f7; margin-left: auto; }
+  .town-mission-hint { color: #666; font-style: italic; justify-content: center; }
   .btn-cost {
     display: block;
     font-size: 0.7rem;
@@ -6653,24 +6648,49 @@ function CollectionCodex({ itemCollection, itemCollectionCount, essenceFromDupli
   `;
 }
 
+function getMissionProgressText(active, progress) {
+  if (!active) return '';
+  if (active.type === 'rooms') return (progress.rooms || 0) + '/' + active.target + ' rooms';
+  if (active.type === 'bossKills') return (progress.bossKills || 0) + '/' + active.target + ' bosses';
+  if (active.type === 'goldConverted') return formatNumber(progress.goldConverted || 0) + '/' + formatNumber(active.target) + ' gold';
+  if (active.type === 'floorReached') return 'Floor ' + engine.state.dungeon.currentFloor + '/' + active.target;
+  if (active.type === 'partyLevels') return (progress.partyLevels || 0) + '/' + active.target + ' levels';
+  if (active.type === 'faithGained') return formatNumber(progress.faithGained || 0) + '/' + formatNumber(active.target) + ' faith';
+  if (active.type === 'itemsFound') return (progress.itemsFound || 0) + '/' + active.target + ' items';
+  if (active.type === 'grand') return (progress.rooms || 0) + '/' + active.target + ' rooms, ' + (progress.bossKills || 0) + '/' + active.bossTarget + ' bosses';
+  return '';
+}
+
+function TownMissionBanner({ guildMissions, guildHallLevel }) {
+  if (guildHallLevel < 2) return null;
+  const active = guildMissions.active;
+  if (!active && (!guildMissions.available || guildMissions.available.length === 0)) return null;
+
+  if (active) {
+    const progressText = getMissionProgressText(active, guildMissions.progress || {});
+    return html`
+      <div class="town-mission-banner">
+        <span class="town-mission-label">Mission</span>
+        <span class="town-mission-name">${active.name}</span>
+        <span class="town-mission-progress">${progressText}</span>
+      </div>
+    `;
+  }
+
+  return html`
+    <div class="town-mission-banner town-mission-hint">
+      ${guildMissions.available.length} guild mission${guildMissions.available.length > 1 ? 's' : ''} available
+    </div>
+  `;
+}
+
 function GuildMissionsPanel({ guildMissions, gold, onAccept, onAbandon, onRefresh, guildHallLevel }) {
   if (guildHallLevel < 2) return null;
   const [open, setOpen] = useState(false);
   const active = guildMissions.active;
   const progress = guildMissions.progress || {};
 
-  const getProgressText = () => {
-    if (!active) return '';
-    if (active.type === 'rooms') return progress.rooms + '/' + active.target + ' rooms';
-    if (active.type === 'bossKills') return progress.bossKills + '/' + active.target + ' bosses';
-    if (active.type === 'goldConverted') return formatNumber(progress.goldConverted || 0) + '/' + formatNumber(active.target) + ' gold';
-    if (active.type === 'floorReached') return 'Floor ' + (engine.state.dungeon.currentFloor) + '/' + active.target;
-    if (active.type === 'partyLevels') return (progress.partyLevels || 0) + '/' + active.target + ' levels';
-    if (active.type === 'faithGained') return formatNumber(progress.faithGained || 0) + '/' + formatNumber(active.target) + ' faith';
-    if (active.type === 'itemsFound') return (progress.itemsFound || 0) + '/' + active.target + ' items';
-    if (active.type === 'grand') return (progress.rooms || 0) + '/' + active.target + ' rooms, ' + (progress.bossKills || 0) + '/' + active.bossTarget + ' bosses';
-    return '';
-  };
+  const getProgressText = () => getMissionProgressText(active, progress);
 
   const rewardText = (reward) => {
     const parts = [];
@@ -7693,16 +7713,12 @@ function App() {
         />
         <div class="tab-content">
           ${activeTab === 'town' && html`
-            ${(() => {
-              const halfGold = Math.floor(s.gold * 0.5);
-              const targets = [];
-              for (const name of Object.keys(s.buildings)) {
-                if (s.buildings[name] && s.buildings[name].unlocked) targets.push({ type: 'building', name });
-              }
-              for (const slot of Object.keys(s.upgrades)) targets.push({ type: 'upgrade', name: slot });
-              const canBulk = targets.some(t => engine.getCost(t.type, t.name) <= halfGold);
-              return html`<button class="btn btn-bulk-upgrade" onClick=${handleBulkUpgrade} disabled=${!canBulk}>Bulk Upgrade (50% gold: ${formatNumber(halfGold)})</button>`;
-            })()}
+            ${guildHallUnlocked && html`
+              <${TownMissionBanner}
+                guildMissions=${s.guildMissions || { active: null, progress: {}, completed: 0, available: [] }}
+                guildHallLevel=${s.buildings.guildHall ? s.buildings.guildHall.level : 0}
+              />
+            `}
             <div class="panels-row">
               ${visibleBuildings.map(name => html`
                 <div key=${name} class=${newlyUnlocked[name] ? 'newly-unlocked' : ''}>
