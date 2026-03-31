@@ -199,13 +199,32 @@
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
     gap: 12px;
+    align-items: stretch;
   }
 
-  /* Upgrade panel */
+  /* Upgrade panel — horizontal (equipment) */
   .upgrade-panel {
     display: flex;
     justify-content: space-between;
     align-items: center;
+  }
+  /* Upgrade panel — vertical (building cards) */
+  .upgrade-panel-vertical {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+  }
+  .upgrade-panel-vertical .upgrade-info {
+    flex: 1;
+  }
+  .upgrade-panel-vertical .btn-group {
+    display: flex;
+    gap: 6px;
+    margin-top: 10px;
+    width: 100%;
+  }
+  .upgrade-panel-vertical .btn-group .btn {
+    flex: 1;
   }
   .upgrade-info h3 {
     font-size: 1rem;
@@ -250,15 +269,16 @@
     background: #2e7d32;
   }
   .btn-bulk {
-    padding: 4px 8px;
-    font-size: 0.7rem;
+    padding: 8px 16px;
+    font-size: 0.85rem;
     background: #1a5276;
-    border-color: #2980b9;
-    min-width: 50px;
-    color: #fff;
     border: 1px solid #2980b9;
-    border-radius: 4px;
+    min-width: 80px;
+    color: #fff;
+    border-radius: 6px;
     cursor: pointer;
+    text-align: center;
+    transition: background-color 0.15s, opacity 0.15s;
   }
   .btn-bulk:hover:not(:disabled) {
     background: #2980b9;
@@ -271,10 +291,12 @@
     background: linear-gradient(135deg, #1b5e20, #2e7d32);
     border: 1px solid #43a047;
     color: #fff;
-    padding: 10px 20px;
-    font-size: 0.9rem;
-    width: 100%;
-    margin-bottom: 12px;
+    padding: 8px 16px;
+    font-size: 0.8rem;
+    width: auto;
+    max-width: 300px;
+    margin: 0 auto 12px;
+    display: block;
     cursor: pointer;
     border-radius: 4px;
   }
@@ -5097,13 +5119,13 @@ function BuildingPanel({ id, info, level, cost, gold, onUpgrade, onBulkUpgrade }
   const canBulk = Math.floor(gold * 0.5) >= cost;
   return html`
     <div class="card">
-      <div class="upgrade-panel">
+      <div class="upgrade-panel-vertical">
         <div class="upgrade-info">
           <h3>${info.name}</h3>
           <span class="upgrade-level">Level ${level}</span>
           <div class="upgrade-desc">${info.desc}</div>
         </div>
-        <div style=${{ display: 'flex', gap: '4px' }}>
+        <div class="btn-group">
           <button
             class="btn btn-upgrade"
             disabled=${!canAfford}
@@ -6225,7 +6247,7 @@ function EquipmentDetailPanel({ slot, info, level, cost, gold, onUpgrade, onBulk
 
   return html`
     <div class="card">
-      <div class="upgrade-panel">
+      <div class="upgrade-panel-vertical">
         <div class="upgrade-info">
           <h3>${info.name}</h3>
           <span class="upgrade-level">Level ${level}</span>
@@ -6235,7 +6257,7 @@ function EquipmentDetailPanel({ slot, info, level, cost, gold, onUpgrade, onBulk
             ${showDetail ? 'Hide details' : 'Show details'}
           </div>
         </div>
-        <div style=${{ display: 'flex', gap: '4px' }}>
+        <div class="btn-group" style=${{ maxWidth: '280px' }}>
           <button
             class="btn btn-upgrade"
             disabled=${!canAfford}
