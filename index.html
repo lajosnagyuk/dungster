@@ -523,10 +523,10 @@
 
   /* Potion panel */
   .potion-row {
-    display: flex;
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
     gap: 8px;
     margin-top: 8px;
-    flex-wrap: wrap;
   }
   .btn-potion {
     padding: 6px 12px;
@@ -5666,7 +5666,7 @@ function PotionPanel({ potions, potionEffects, alchemistLevel, maxPotions, onUse
               key=${'chug-' + t}
               class="btn btn-potion ${info.css}"
               style=${{ fontSize: '0.7rem', padding: '4px 8px', opacity: 0.85 }}
-              disabled=${potions[t] <= 1}
+              disabled=${potions[t] <= 0}
               onClick=${() => onChugAll(t)}
             >
               Chug All (${potions[t]})
@@ -6446,7 +6446,7 @@ function MiniPotionBar({ potions, potionEffects, maxPotions, onUsePotion, onChug
             key=${'ca-' + t}
             class="btn btn-potion ${POTION_INFO[t].css}"
             style=${{ padding: '2px 4px', fontSize: '0.6rem', flex: '1', opacity: 0.8 }}
-            disabled=${potions[t] <= 1}
+            disabled=${potions[t] <= 0}
             onClick=${() => onChugAll(t)}
           >Chug(${potions[t]})</button>
         `)}
