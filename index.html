@@ -529,11 +529,12 @@
     margin-top: 8px;
   }
   .btn-potion {
-    padding: 6px 12px;
-    font-size: 0.8rem;
-    flex: 1;
-    min-width: 100px;
+    padding: 4px 4px;
+    font-size: 0.75rem;
+    min-width: 0;
     text-align: center;
+    overflow: hidden;
+    word-break: break-word;
   }
   .btn-potion-hp { background: #b71c1c; border-color: #c62828; }
   .btn-potion-hp:hover:not(:disabled) { background: #c62828; }
@@ -5665,11 +5666,11 @@ function PotionPanel({ potions, potionEffects, alchemistLevel, maxPotions, onUse
             <button
               key=${'chug-' + t}
               class="btn btn-potion ${info.css}"
-              style=${{ fontSize: '0.7rem', padding: '4px 8px', opacity: 0.85 }}
+              style=${{ fontSize: '0.65rem', opacity: 0.85 }}
               disabled=${potions[t] <= 0}
               onClick=${() => onChugAll(t)}
             >
-              Chug All (${potions[t]})
+              Chug (${potions[t]})
             </button>
           `;
         })}
