@@ -537,6 +537,8 @@
   .btn-potion-damage:hover:not(:disabled) { background: #ef6c00; }
   .btn-potion-speed { background: #0277bd; border-color: #0288d1; }
   .btn-potion-speed:hover:not(:disabled) { background: #0288d1; }
+  .btn-potion-contentment { background: #6a1b9a; border-color: #7b1fa2; }
+  .btn-potion-contentment:hover:not(:disabled) { background: #7b1fa2; }
   .potion-count {
     display: inline-block;
     background: #1a1a2e;
@@ -2605,6 +2607,7 @@ class GameEngine {
         hp: 0,
         damage: 0,
         speed: 0,
+        contentment: 0,
         brewTimer: 0,
       },
       potionEffects: {
@@ -2613,6 +2616,8 @@ class GameEngine {
         speedBoostTimer: 0,
         speedBoostStacks: 0,
         wipeShieldCount: 0,
+        faithGenTimer: 0,
+        faithGenStacks: 0,
       },
 
       milestones: {},
@@ -3525,6 +3530,10 @@ class GameEngine {
       const extension = this._getPotionTimerExtension(this.state.potionEffects.speedBoostStacks);
       this.state.potionEffects.speedBoostTimer += extension;
       this.state.potionEffects.speedBoostStacks++;
+    } else if (type === 'contentment') {
+      const extension = this._getPotionTimerExtension(this.state.potionEffects.faithGenStacks || 0);
+      this.state.potionEffects.faithGenTimer = (this.state.potionEffects.faithGenTimer || 0) + extension;
+      this.state.potionEffects.faithGenStacks = (this.state.potionEffects.faithGenStacks || 0) + 1;
     }
     return true;
   }
@@ -4274,6 +4283,16 @@ class GameEngine {
           this.state.potionEffects.speedBoostStacks = 0;
         }
       }
+      // Contentment: faith generation
+      if (this.state.potionEffects.faithGenTimer > 0) {
+        const stacks = this.state.potionEffects.faithGenStacks || 1;
+        const faithPerSec = 0.3 * (1 + this.state.faith * 0.001) * this._getPotionMultiplier(stacks);
+        this.state.faith += faithPerSec * deltaSeconds;
+        this.state.potionEffects.faithGenTimer = Math.max(0, this.state.potionEffects.faithGenTimer - deltaSeconds);
+        if (this.state.potionEffects.faithGenTimer <= 0) {
+          this.state.potionEffects.faithGenStacks = 0;
+        }
+      }
     }
 
     // potion auto-brew
@@ -4282,7 +4301,7 @@ class GameEngine {
       this.state.potions.brewTimer += deltaSeconds;
       if (this.state.potions.brewTimer >= brewInterval) {
         this.state.potions.brewTimer -= brewInterval;
-        const types = ['hp', 'damage', 'speed'];
+        const types = ['hp', 'damage', 'speed', 'contentment'];
         const maxPotions = this.getMaxPotions();
         const available = types.filter(t => this.state.potions[t] < maxPotions);
         if (available.length > 0) {
@@ -4627,7 +4646,7 @@ function formatDuration(seconds) {
 // ============================================================
 
 const SAVE_KEY = 'dungster-save';
-const SAVE_VERSION = 12;
+const SAVE_VERSION = 13;
 
 function saveGame(engine) {
   const save = {
@@ -4741,6 +4760,15 @@ function migrateSave(save) {
       s.dungeon.combatState = null;
     }
     save.version = 12;
+  }
+  if (save.version === 12) {
+    const s = save.state;
+    if (s.potions && s.potions.contentment === undefined) s.potions.contentment = 0;
+    if (s.potionEffects) {
+      if (s.potionEffects.faithGenTimer === undefined) s.potionEffects.faithGenTimer = 0;
+      if (s.potionEffects.faithGenStacks === undefined) s.potionEffects.faithGenStacks = 0;
+    }
+    save.version = 13;
   }
   return save;
 }
@@ -4894,6 +4922,7 @@ const POTION_INFO = {
   hp: { name: 'HP Potion', desc: 'Prevents next wipe (stacks)', css: 'btn-potion-hp' },
   damage: { name: 'Damage Potion', desc: 'Damage boost (stacks)', css: 'btn-potion-damage' },
   speed: { name: 'Speed Potion', desc: 'Speed boost (stacks)', css: 'btn-potion-speed' },
+  contentment: { name: 'Contentment', desc: 'Faith regen (stacks)', css: 'btn-potion-contentment' },
 };
 
 // ============================================================
@@ -5569,7 +5598,7 @@ function SynergyCodex({ synergiesDiscovered }) {
 function PotionPanel({ potions, potionEffects, alchemistLevel, maxPotions, onUsePotion, onChugAll }) {
   const brewInterval = 60 / (1 + alchemistLevel * 0.1);
   const brewRemaining = Math.max(0, Math.ceil(brewInterval - potions.brewTimer));
-  const types = ['hp', 'damage', 'speed'];
+  const types = ['hp', 'damage', 'speed', 'contentment'];
   const dmgStacks = potionEffects.dmgBoostStacks || 0;
   const speedStacks = potionEffects.speedBoostStacks || 0;
   const dmgMult = dmgStacks > 0 ? engine._getPotionMultiplier(dmgStacks) : 0;
@@ -5622,6 +5651,9 @@ function PotionPanel({ potions, potionEffects, alchemistLevel, maxPotions, onUse
       </div>
       <div class="potion-effect ${shieldCount >= 5 ? 'potion-effect-high' : shieldCount >= 3 ? 'potion-effect-3' : 'potion-effect-1'}" style=${{ visibility: shieldCount > 0 ? 'visible' : 'hidden', minHeight: '1.2em' }}>
         ${shieldCount > 0 ? 'Wipe Shield: ' + shieldCount + ' charge' + (shieldCount !== 1 ? 's' : '') : '\u00A0'}
+      </div>
+      <div class="potion-effect potion-effect-1" style=${{ visibility: potionEffects.faithGenTimer > 0 ? 'visible' : 'hidden', minHeight: '1.2em', color: '#ce93d8' }}>
+        ${potionEffects.faithGenTimer > 0 ? 'Faith Gen: +' + formatNumber(0.3 * (1 + (engine.state.faith || 0) * 0.001) * engine._getPotionMultiplier(potionEffects.faithGenStacks || 1)) + '/s (' + (potionEffects.faithGenStacks || 1) + ' dose' + ((potionEffects.faithGenStacks || 1) !== 1 ? 's' : '') + ') - ' + Math.ceil(potionEffects.faithGenTimer) + 's' : '\u00A0'}
       </div>
     </div>
   `;
@@ -6297,7 +6329,7 @@ function TabBar({ tabs, activeTab, onTabChange, enabledTabs }) {
 }
 
 function MiniPotionBar({ potions, potionEffects, maxPotions, onUsePotion, onChugAll }) {
-  const types = ['hp', 'damage', 'speed'];
+  const types = ['hp', 'damage', 'speed', 'contentment'];
   const dmgStacks = potionEffects.dmgBoostStacks || 0;
   const speedStacks = potionEffects.speedBoostStacks || 0;
   const shieldCount = potionEffects.wipeShieldCount || 0;
@@ -6335,7 +6367,8 @@ function MiniPotionBar({ potions, potionEffects, maxPotions, onUsePotion, onChug
       <div style=${{ marginTop: '4px', fontSize: '0.7rem', minHeight: '1em', visibility: (dmgStacks > 0 || speedStacks > 0 || shieldCount > 0) ? 'visible' : 'hidden' }}>
         ${dmgStacks > 0 ? html`<span style=${{ color: '#ffa726', marginRight: '8px' }}>DMG x${dmgStacks}</span>` : ''}
         ${speedStacks > 0 ? html`<span style=${{ color: '#29b6f6', marginRight: '8px' }}>SPD x${speedStacks}</span>` : ''}
-        ${shieldCount > 0 ? html`<span style=${{ color: '#e94560' }}>Shield x${shieldCount}</span>` : ''}
+        ${shieldCount > 0 ? html`<span style=${{ color: '#e94560', marginRight: '8px' }}>Shield x${shieldCount}</span>` : ''}
+        ${(potionEffects.faithGenStacks || 0) > 0 ? html`<span style=${{ color: '#ce93d8' }}>Faith x${potionEffects.faithGenStacks}</span>` : ''}
       </div>
     </div>
   `;
