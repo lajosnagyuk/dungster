@@ -2780,6 +2780,7 @@ class GameEngine {
     let totalHP = c.basePlayerHP;
     let totalDmg = c.basePlayerDmg;
     let totalCritChance = c.critChance;
+    let critMultiplier = c.critMultiplier;
     let regenPerSec = 0;
 
     // equipment bonuses
@@ -2885,6 +2886,7 @@ class GameEngine {
         }
         if (specEffect.effect === 'eleDmg') totalDmg += c.basePlayerDmg * classCfg.dmgMult * 0.5 * memberDmgMult * 0.3;
         if (specEffect.effect === 'partyDmg') partyDmgMult *= 1.15;
+        if (specEffect.effect === 'critMult') critMultiplier *= 1.5;
       }
 
       // tier aoeBonus (Archmage)
@@ -2989,7 +2991,7 @@ class GameEngine {
     if (!isFinite(totalDmg) || totalDmg <= 0) totalDmg = c.basePlayerDmg;
     if (!isFinite(totalHP) || totalHP <= 0) totalHP = c.basePlayerHP;
     if (!isFinite(regenPerSec)) regenPerSec = 0;
-    return { totalHP, totalDmg, totalCritChance, regenPerSec, frontHP, backHP, piety, dodgeBonusAcc, roomSpeedBonusAcc, partyDmgReduceAcc };
+    return { totalHP, totalDmg, totalCritChance, critMultiplier, regenPerSec, frontHP, backHP, piety, dodgeBonusAcc, roomSpeedBonusAcc, partyDmgReduceAcc };
   }
 
   _getEnemyStats(floor, isBoss) {
@@ -3016,7 +3018,7 @@ class GameEngine {
       // player attacks
       const roll = this.rng.next();
       const isCrit = roll < player.totalCritChance;
-      const dmg = player.totalDmg * (isCrit ? this.config.combat.critMultiplier : 1);
+      const dmg = player.totalDmg * (isCrit ? player.critMultiplier : 1);
       enemyHP -= dmg;
 
       if (enemyHP <= 0) {
@@ -3080,7 +3082,7 @@ class GameEngine {
     // player attacks
     const roll = this.rng.next();
     const isCrit = roll < player.totalCritChance;
-    const playerDmg = player.totalDmg * (isCrit ? this.config.combat.critMultiplier : 1);
+    const playerDmg = player.totalDmg * (isCrit ? player.critMultiplier : 1);
     cs.enemyHP -= playerDmg;
     events.push({ type: 'playerAttack', dmg: playerDmg, crit: isCrit });
 
@@ -5652,6 +5654,8 @@ function PlayerStats({ stats }) {
   const dodge = ((stats.piety ? stats.piety.wipeDodge : 0) || 0);
   const dmgReduce = ((stats.partyDmgReduceAcc || 0) * 100);
   const mf = engine.getMagicFind();
+  const critMult = stats.critMultiplier || 1.5;
+  const effectiveDPS = stats.totalDmg * (1 + stats.totalCritChance * (critMult - 1));
   return html`
     <div class="card">
       <div class="card-title">Player Stats</div>
@@ -5663,6 +5667,10 @@ function PlayerStats({ stats }) {
         <div class="stat-big">
           <span class="stat-big-label">Damage</span>
           <span class="stat-big-value" style=${{ color: '#ffa726' }}>${formatNumber(stats.totalDmg)}</span>
+        </div>
+        <div class="stat-big">
+          <span class="stat-big-label">Eff. DPS</span>
+          <span class="stat-big-value" style=${{ color: '#ffcc80' }}>${formatNumber(effectiveDPS)}</span>
         </div>
       </div>
       <div style=${{ fontSize: '0.7rem', color: '#888', marginBottom: '6px', textAlign: 'center', minHeight: '1em', visibility: backHP > 0 ? 'visible' : 'hidden' }}>
@@ -6199,6 +6207,11 @@ function EquipmentDetailPanel({ slot, info, level, cost, gold, onUpgrade, onBulk
     if (potionMult > 1) breakdown.push({ label: 'Damage Potion', value: 'x' + potionMult.toFixed(2) });
     if (medMult > 1) breakdown.push({ label: 'Divine Wrath', value: 'x' + medMult.toFixed(2) });
     breakdown.push({ label: 'Total Damage', value: formatNumber(stats.totalDmg), total: true });
+    const critMult = stats.critMultiplier || 1.5;
+    breakdown.push({ label: 'Crit Chance', value: (stats.totalCritChance * 100).toFixed(1) + '%' });
+    breakdown.push({ label: 'Crit Multiplier', value: 'x' + critMult.toFixed(2) });
+    const effDPS = stats.totalDmg * (1 + stats.totalCritChance * (critMult - 1));
+    breakdown.push({ label: 'Effective DPS', value: formatNumber(effDPS), total: true });
   } else {
     const rate = engine.getEquipBonusRate();
     const armorMult = 1 + state.upgrades.armor.level * rate;
