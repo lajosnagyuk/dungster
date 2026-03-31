@@ -4151,8 +4151,18 @@ class GameEngine {
 
   // ---- Essence Forge ----
 
+  getCollectedCountByRarity(rarity) {
+    if (!ITEMS_BY_RARITY || !ITEMS_BY_RARITY[rarity]) return 0;
+    let count = 0;
+    for (const item of ITEMS_BY_RARITY[rarity]) {
+      if (this.state.itemCollection[item.id]) count++;
+    }
+    return count;
+  }
+
   forgeReroll(rarity) {
     if (!ITEMS_BY_RARITY) return null;
+    if (this.getCollectedCountByRarity(rarity) === 0) return null;
     const cost = FORGE_REROLL_COST[rarity] || 25;
     if (this.state.essenceFromDuplicates < cost) return null;
     const candidates = ITEMS_BY_RARITY[rarity];
@@ -6264,6 +6274,10 @@ function EssenceForgePanel({ essence, gems, alchemistLevel, onReroll, onTransmut
   const [rerollRarity, setRerollRarity] = useState('rare');
   const [selectedEnhanceItem, setSelectedEnhanceItem] = useState(null);
   const rarities = ['common', 'uncommon', 'rare', 'epic', 'legendary', 'mythic'];
+  const hasItemsOfRarity = (r) => {
+    if (!ITEMS_BY_RARITY || !ITEMS_BY_RARITY[r]) return false;
+    return ITEMS_BY_RARITY[r].some(item => (itemCollection || {})[item.id]);
+  };
 
   // Build collected items grouped by rarity for the enhance picker
   const collectedByRarity = {};
@@ -6298,15 +6312,19 @@ function EssenceForgePanel({ essence, gems, alchemistLevel, onReroll, onTransmut
             <div class="forge-desc">${FORGE_RECIPES[0].desc}</div>
             <div class="forge-cost">${FORGE_REROLL_COST[rerollRarity]} essence (${rerollRarity})</div>
             <div style=${{ display: 'flex', gap: '4px', flexWrap: 'wrap', marginTop: '4px' }}>
-              ${rarities.map(r => html`
-                <button key=${r}
-                  class="btn btn-forge ${rerollRarity === r ? 'active' : ''}"
-                  style=${{ fontSize: '0.65rem', padding: '2px 4px', background: rerollRarity === r ? '#6a1b9a' : undefined }}
-                  onClick=${() => setRerollRarity(r)}
-                >${r.charAt(0).toUpperCase()}</button>
-              `)}
+              ${rarities.map(r => {
+                const unlocked = hasItemsOfRarity(r);
+                return html`
+                  <button key=${r}
+                    class="btn btn-forge ${rerollRarity === r ? 'active' : ''}"
+                    style=${{ fontSize: '0.65rem', padding: '2px 4px', background: rerollRarity === r ? '#6a1b9a' : undefined, opacity: unlocked ? 1 : 0.3 }}
+                    disabled=${!unlocked}
+                    onClick=${() => setRerollRarity(r)}
+                  >${r.charAt(0).toUpperCase()}</button>
+                `;
+              })}
             </div>
-            <button class="btn btn-forge" disabled=${essence < (FORGE_REROLL_COST[rerollRarity] || 25)} onClick=${() => onReroll(rerollRarity)}>
+            <button class="btn btn-forge" disabled=${essence < (FORGE_REROLL_COST[rerollRarity] || 25) || !hasItemsOfRarity(rerollRarity)} onClick=${() => onReroll(rerollRarity)}>
               Reroll (${FORGE_REROLL_COST[rerollRarity]} essence)
             </button>
           </div>
