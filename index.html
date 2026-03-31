@@ -6837,7 +6837,6 @@ function App() {
         addToast('achievement', 'New record: Floor ' + engine.state.dungeon.maxFloor + '!');
       }
       if (engine.lastRunResult && engine.lastRunResult.lootDropped) {
-        addToast('loot', 'Loot! +' + formatNumber(engine.lastRunResult.lootGold) + ' bonus gold');
         soundEngine.play('loot');
       }
       if (engine.state.totalDeaths > prevDeaths) {
