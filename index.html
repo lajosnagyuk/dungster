@@ -2700,7 +2700,7 @@ class GameEngine {
     }
     const comboFx = this._getBlessingComboEffects();
     const comboGold = 1 + (comboFx.gold || 0) + (comboFx.allStats || 0);
-    return eco.baseGoldPerRoom
+    const result = eco.baseGoldPerRoom
       * Math.pow(eco.goldDepthScale, depth)
       * (1 + partySize * eco.partySizeGoldBonus)
       * goldBoost
@@ -2711,6 +2711,8 @@ class GameEngine {
       * (1 + this._getCollectionBonuses().gold / 100)
       * (this.state.meditations && this.state.meditations.sacredVigil ? 1.1 : 1.0)
       * comboGold;
+    if (!isFinite(result) || result < 0) return Math.max(1, eco.baseGoldPerRoom);
+    return result;
   }
 
   _calculatePlayerStats() {
@@ -2924,6 +2926,9 @@ class GameEngine {
       }
     }
 
+    if (!isFinite(totalDmg) || totalDmg <= 0) totalDmg = c.basePlayerDmg;
+    if (!isFinite(totalHP) || totalHP <= 0) totalHP = c.basePlayerHP;
+    if (!isFinite(regenPerSec)) regenPerSec = 0;
     return { totalHP, totalDmg, totalCritChance, regenPerSec, frontHP, backHP, piety, dodgeBonusAcc, roomSpeedBonusAcc, partyDmgReduceAcc };
   }
 
@@ -4286,15 +4291,19 @@ class GameEngine {
       }
 
       if (this.state.dungeon.inCombat) {
-        const roundResult = this._resolveOneRound();
-        events.combatRound = roundResult;
-        if (roundResult.combatEnded) {
-          this.state.dungeon.inCombat = false;
-          this.state.dungeon.combatState = null;
-          if (roundResult.won) {
-            this.lastRunResult = this._processCombatWin(roundResult);
-          } else {
-            this.lastRunResult = this._processCombatLoss(roundResult);
+        const maxRoundsPerTick = 5;
+        for (let r = 0; r < maxRoundsPerTick; r++) {
+          const roundResult = this._resolveOneRound();
+          events.combatRound = roundResult;
+          if (roundResult.combatEnded) {
+            this.state.dungeon.inCombat = false;
+            this.state.dungeon.combatState = null;
+            if (roundResult.won) {
+              this.lastRunResult = this._processCombatWin(roundResult);
+            } else {
+              this.lastRunResult = this._processCombatLoss(roundResult);
+            }
+            break;
           }
         }
       } else if (this.state.dungeon.wipeCooldown <= 0) {
@@ -4373,14 +4382,31 @@ class GameEngine {
       }
     }
 
+    // gold/sec tracking
+    this._goldHistory = this._goldHistory || [];
+    const goldThisTick = this.state.totalGoldEarned - (this._lastGoldCheck || this.state.totalGoldEarned);
+    this._goldHistory.push(goldThisTick);
+    if (this._goldHistory.length > 10) this._goldHistory.shift();
+    this._lastGoldCheck = this.state.totalGoldEarned;
+    this.goldPerSecond = this._goldHistory.reduce((a, b) => a + b, 0) / Math.max(1, this._goldHistory.length);
+
     // safety: clamp values
     this.state.gold = Math.max(0, this.state.gold);
     this.state.gems = Math.max(0, this.state.gems);
     this.state.faith = Math.max(0, this.state.faith);
 
-    if (!isFinite(this.state.gold)) this.state.gold = 0;
-    if (!isFinite(this.state.gems)) this.state.gems = 0;
-    if (!isFinite(this.state.faith)) this.state.faith = 0;
+    if (!isFinite(this.state.gold)) {
+      console.warn('Gold was NaN/Infinity, reset to 0. getGoldPerRoom:', this.getGoldPerRoom(this.state.dungeon.currentFloor));
+      this.state.gold = 0;
+    }
+    if (!isFinite(this.state.gems)) {
+      console.warn('Gems was NaN/Infinity, reset to 0');
+      this.state.gems = 0;
+    }
+    if (!isFinite(this.state.faith)) {
+      console.warn('Faith was NaN/Infinity, reset to 0');
+      this.state.faith = 0;
+    }
 
     return events;
   }
@@ -4928,14 +4954,14 @@ const UPGRADE_INFO = {
 // REACT COMPONENTS
 // ============================================================
 
-function Header({ gold, gems, faith, showFaith, starDust, totalStarDust, showStarDust, maxFloor }) {
+function Header({ gold, gems, faith, showFaith, starDust, totalStarDust, showStarDust, maxFloor, goldPerSecond }) {
   return html`
     <div class="header">
       <h1>DUNGSTER</h1>
       <div class="resources">
         <div class="resource">
           <span class="resource-label">Gold</span>
-          <span class="resource-value gold-value mono">${formatNumber(gold)}</span>
+          <span class="resource-value gold-value mono">${formatNumber(gold)}${goldPerSecond > 0 ? html` <span style=${{ fontSize: '0.6rem', color: '#888' }}>+${formatNumber(goldPerSecond)}/s</span>` : ''}</span>
         </div>
         <div class="resource">
           <span class="resource-label">Gems</span>
@@ -7066,6 +7092,7 @@ function App() {
       totalStarDust=${s.totalStarDust}
       showStarDust=${showStarDust}
       maxFloor=${s.dungeon.maxFloor}
+      goldPerSecond=${engine.goldPerSecond || 0}
     />
     <div class="main">
       <div class="left-column">
