@@ -146,6 +146,7 @@
   /* Layout stability: hidden elements keep space */
   .stable-hide { visibility: hidden; height: 0; overflow: hidden; margin: 0 !important; padding: 0 !important; }
   .stable-slot { min-height: 1.2em; }
+  .combat-bars-slot { position: relative; min-height: 58px; margin-top: 8px; }
   .potion-effects-slot { min-height: 0; }
   .potion-effects-slot:not(:empty) { min-height: 20px; }
   .mini-section-title {
@@ -315,6 +316,7 @@
   /* Combat log */
   .combat-log {
     max-height: 160px;
+    min-height: 80px;
     overflow-y: auto;
     font-size: 0.8rem;
     font-family: 'Courier New', monospace;
@@ -5076,29 +5078,28 @@ function DungeonStatus({ dungeon, roomsInFloor }) {
           <div class="progress-fill" style=${{ width: progressPct + '%', background: isBossFloor ? '#e94560' : undefined }}></div>
         </div>
       </div>
-      ${cs ? html`
-        <div class="combat-bars">
+      <div class="combat-bars-slot">
+        <div class="combat-bars" style=${{ visibility: cs ? 'visible' : 'hidden' }}>
           <div class="combat-bar-row">
             <span class="combat-bar-label">Party</span>
             <div class="combat-bar-track">
               <div class="combat-bar-fill-player" style=${{ width: playerHpPct + '%' }}></div>
             </div>
-            <span class="combat-bar-value">${formatNumber(cs.playerHP)}</span>
+            <span class="combat-bar-value">${cs ? formatNumber(cs.playerHP) : '\u00A0'}</span>
           </div>
           <div class="combat-bar-row">
-            <span class="combat-bar-label">${cs.isBoss ? 'BOSS' : 'Enemy'}</span>
+            <span class="combat-bar-label">${cs && cs.isBoss ? 'BOSS' : 'Enemy'}</span>
             <div class="combat-bar-track">
-              <div class="${cs.isBoss ? 'combat-bar-fill-enemy combat-bar-fill-boss' : 'combat-bar-fill-enemy'}" style=${{ width: enemyHpPct + '%' }}></div>
+              <div class="${cs && cs.isBoss ? 'combat-bar-fill-enemy combat-bar-fill-boss' : 'combat-bar-fill-enemy'}" style=${{ width: enemyHpPct + '%' }}></div>
             </div>
-            <span class="combat-bar-value">${formatNumber(cs.enemyHP)}</span>
+            <span class="combat-bar-value">${cs ? formatNumber(cs.enemyHP) : '\u00A0'}</span>
           </div>
-          <div class="combat-round">Round ${cs.round}${cs.isBoss ? ' -- BOSS' : ''}</div>
+          <div class="combat-round">${cs ? 'Round ' + cs.round + (cs.isBoss ? ' -- BOSS' : '') : '\u00A0'}</div>
         </div>
-      ` : html`
-        <div class="boss-warning stable-slot" style=${{ marginTop: '6px', visibility: (atBoss || (isBossFloor && !atBoss && roomsToBoss <= 2 && roomsToBoss > 0)) ? 'visible' : 'hidden' }}>
+        <div class="boss-warning stable-slot" style=${{ visibility: (!cs && (atBoss || (isBossFloor && !atBoss && roomsToBoss <= 2 && roomsToBoss > 0))) ? 'visible' : 'hidden', position: 'absolute', top: 0, left: 0, right: 0 }}>
           ${atBoss ? 'BOSS FIGHT' : isBossFloor && roomsToBoss > 0 ? 'Boss in ' + roomsToBoss + ' room' + (roomsToBoss > 1 ? 's' : '') + '...' : '\u00A0'}
         </div>
-      `}
+      </div>
     </div>
   `;
 }
@@ -5664,17 +5665,19 @@ function PotionPanel({ potions, potionEffects, alchemistLevel, maxPotions, onUse
         })}
       </div>
       <div class="brew-timer">Next potion in ${brewRemaining}s</div>
-      <div class="potion-effect ${dmgIntensity}" style=${{ visibility: potionEffects.dmgBoostTimer > 0 ? 'visible' : 'hidden', minHeight: '1.2em' }}>
-        ${potionEffects.dmgBoostTimer > 0 ? 'Damage Boost: x' + formatNumber(1 + 0.5 * dmgMult) + ' (' + dmgStacks + ' dose' + (dmgStacks !== 1 ? 's' : '') + ') - ' + Math.ceil(potionEffects.dmgBoostTimer) + 's' : '\u00A0'}
-      </div>
-      <div class="potion-effect ${speedIntensity}" style=${{ visibility: potionEffects.speedBoostTimer > 0 ? 'visible' : 'hidden', minHeight: '1.2em' }}>
-        ${potionEffects.speedBoostTimer > 0 ? 'Speed Boost: x' + formatNumber(1 + 0.5 * speedMult) + ' (' + speedStacks + ' dose' + (speedStacks !== 1 ? 's' : '') + ') - ' + Math.ceil(potionEffects.speedBoostTimer) + 's' : '\u00A0'}
-      </div>
-      <div class="potion-effect ${shieldCount >= 5 ? 'potion-effect-high' : shieldCount >= 3 ? 'potion-effect-3' : 'potion-effect-1'}" style=${{ visibility: shieldCount > 0 ? 'visible' : 'hidden', minHeight: '1.2em' }}>
-        ${shieldCount > 0 ? 'Wipe Shield: ' + shieldCount + ' charge' + (shieldCount !== 1 ? 's' : '') : '\u00A0'}
-      </div>
-      <div class="potion-effect potion-effect-1" style=${{ visibility: potionEffects.faithGenTimer > 0 ? 'visible' : 'hidden', minHeight: '1.2em', color: '#ce93d8' }}>
-        ${potionEffects.faithGenTimer > 0 ? 'Faith Gen: +' + formatNumber(0.3 * (1 + (engine.state.faith || 0) * 0.001) * engine._getPotionMultiplier(potionEffects.faithGenStacks || 1)) + '/s (' + (potionEffects.faithGenStacks || 1) + ' dose' + ((potionEffects.faithGenStacks || 1) !== 1 ? 's' : '') + ') - ' + Math.ceil(potionEffects.faithGenTimer) + 's' : '\u00A0'}
+      <div style=${{ minHeight: '60px' }}>
+        <div class="potion-effect ${dmgIntensity}" style=${{ visibility: potionEffects.dmgBoostTimer > 0 ? 'visible' : 'hidden', minHeight: '1.2em' }}>
+          ${potionEffects.dmgBoostTimer > 0 ? 'Damage Boost: x' + formatNumber(1 + 0.5 * dmgMult) + ' (' + dmgStacks + ' dose' + (dmgStacks !== 1 ? 's' : '') + ') - ' + Math.ceil(potionEffects.dmgBoostTimer) + 's' : '\u00A0'}
+        </div>
+        <div class="potion-effect ${speedIntensity}" style=${{ visibility: potionEffects.speedBoostTimer > 0 ? 'visible' : 'hidden', minHeight: '1.2em' }}>
+          ${potionEffects.speedBoostTimer > 0 ? 'Speed Boost: x' + formatNumber(1 + 0.5 * speedMult) + ' (' + speedStacks + ' dose' + (speedStacks !== 1 ? 's' : '') + ') - ' + Math.ceil(potionEffects.speedBoostTimer) + 's' : '\u00A0'}
+        </div>
+        <div class="potion-effect ${shieldCount >= 5 ? 'potion-effect-high' : shieldCount >= 3 ? 'potion-effect-3' : 'potion-effect-1'}" style=${{ visibility: shieldCount > 0 ? 'visible' : 'hidden', minHeight: '1.2em' }}>
+          ${shieldCount > 0 ? 'Wipe Shield: ' + shieldCount + ' charge' + (shieldCount !== 1 ? 's' : '') : '\u00A0'}
+        </div>
+        <div class="potion-effect potion-effect-1" style=${{ visibility: potionEffects.faithGenTimer > 0 ? 'visible' : 'hidden', minHeight: '1.2em', color: '#ce93d8' }}>
+          ${potionEffects.faithGenTimer > 0 ? 'Faith Gen: +' + formatNumber(0.3 * (1 + (engine.state.faith || 0) * 0.001) * engine._getPotionMultiplier(potionEffects.faithGenStacks || 1)) + '/s (' + (potionEffects.faithGenStacks || 1) + ' dose' + ((potionEffects.faithGenStacks || 1) !== 1 ? 's' : '') + ') - ' + Math.ceil(potionEffects.faithGenTimer) + 's' : '\u00A0'}
+        </div>
       </div>
     </div>
   `;
