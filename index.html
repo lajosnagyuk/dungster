@@ -249,6 +249,24 @@
   .btn-upgrade:hover:not(:disabled) {
     background: #2e7d32;
   }
+  .btn-bulk-upgrade {
+    background: linear-gradient(135deg, #1b5e20, #2e7d32);
+    border: 1px solid #43a047;
+    color: #fff;
+    padding: 10px 20px;
+    font-size: 0.9rem;
+    width: 100%;
+    margin-bottom: 12px;
+    cursor: pointer;
+    border-radius: 4px;
+  }
+  .btn-bulk-upgrade:hover:not(:disabled) {
+    background: linear-gradient(135deg, #2e7d32, #388e3c);
+  }
+  .btn-bulk-upgrade:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
   .btn-cost {
     display: block;
     font-size: 0.7rem;
@@ -3360,6 +3378,46 @@ class GameEngine {
     this.state.gold -= cost;
     this.state.upgrades[slot].level++;
     return true;
+  }
+
+  bulkUpgrade() {
+    const budget = Math.floor(this.state.gold * 0.5);
+    let spent = 0;
+    let count = 0;
+    const targets = [];
+    for (const name of Object.keys(this.state.buildings)) {
+      if (this.state.buildings[name] && this.state.buildings[name].unlocked) {
+        targets.push({ type: 'building', name });
+      }
+    }
+    for (const slot of Object.keys(this.state.upgrades)) {
+      targets.push({ type: 'upgrade', name: slot });
+    }
+    let bought = true;
+    while (bought) {
+      bought = false;
+      let cheapest = null;
+      let cheapestCost = Infinity;
+      for (const t of targets) {
+        const cost = this.getCost(t.type, t.name);
+        if (cost <= (budget - spent) && cost < cheapestCost) {
+          cheapest = t;
+          cheapestCost = cost;
+        }
+      }
+      if (cheapest) {
+        if (cheapest.type === 'building') {
+          this.state.buildings[cheapest.name].level++;
+        } else {
+          this.state.upgrades[cheapest.name].level++;
+        }
+        spent += cheapestCost;
+        count++;
+        bought = true;
+      }
+    }
+    this.state.gold -= spent;
+    return { spent, count };
   }
 
   getMaxPartySize() {
@@ -6578,6 +6636,14 @@ function App() {
     if (engine.upgradeEquipment(slot)) soundEngine.play('upgrade');
   }, []);
 
+  const handleBulkUpgrade = useCallback(() => {
+    const result = engine.bulkUpgrade();
+    if (result.count > 0) {
+      soundEngine.play('upgrade');
+      addToast('achievement', 'Bulk upgraded! ' + result.count + ' upgrades for ' + formatNumber(result.spent) + ' gold');
+    }
+  }, []);
+
   const handleConvertFaith = useCallback((amount) => {
     engine.convertToFaith(amount);
   }, []);
@@ -7147,6 +7213,16 @@ function App() {
         />
         <div class="tab-content">
           ${activeTab === 'town' && html`
+            ${(() => {
+              const halfGold = Math.floor(s.gold * 0.5);
+              const targets = [];
+              for (const name of Object.keys(s.buildings)) {
+                if (s.buildings[name] && s.buildings[name].unlocked) targets.push({ type: 'building', name });
+              }
+              for (const slot of Object.keys(s.upgrades)) targets.push({ type: 'upgrade', name: slot });
+              const canBulk = targets.some(t => engine.getCost(t.type, t.name) <= halfGold);
+              return html`<button class="btn btn-bulk-upgrade" onClick=${handleBulkUpgrade} disabled=${!canBulk}>Bulk Upgrade (50% gold: ${formatNumber(halfGold)})</button>`;
+            })()}
             <div class="panels-row">
               ${visibleBuildings.map(name => html`
                 <div key=${name} class=${newlyUnlocked[name] ? 'newly-unlocked' : ''}>
