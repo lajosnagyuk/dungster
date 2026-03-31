@@ -157,46 +157,26 @@
     margin-bottom: 4px;
   }
   /* Stat bars for player stats */
-  .stat-bar-container {
-    margin-top: 4px;
-  }
-  .stat-bar-row {
+  .stats-primary {
     display: flex;
+    justify-content: space-around;
+    margin-bottom: 8px;
+  }
+  .stat-big {
+    display: flex;
+    flex-direction: column;
     align-items: center;
-    gap: 8px;
-    margin-bottom: 6px;
   }
-  .stat-bar-label {
+  .stat-big-label {
     font-size: 0.7rem;
-    text-transform: uppercase;
     color: #888;
+    text-transform: uppercase;
     letter-spacing: 1px;
-    width: 50px;
-    flex-shrink: 0;
   }
-  .stat-bar-track {
-    flex: 1;
-    height: 14px;
-    background: #0a0a1a;
-    border-radius: 7px;
-    overflow: hidden;
-    position: relative;
-  }
-  .stat-bar-fill {
-    height: 100%;
-    border-radius: 7px;
-    transition: width 0.3s;
-  }
-  .stat-bar-fill-hp { background: linear-gradient(90deg, #b71c1c, #e94560); }
-  .stat-bar-fill-dmg { background: linear-gradient(90deg, #e65100, #ffa726); }
-  .stat-bar-value {
+  .stat-big-value {
     font-family: 'Courier New', monospace;
-    font-size: 1.1rem;
+    font-size: 1.3rem;
     font-weight: bold;
-    color: #fff;
-    width: 80px;
-    text-align: right;
-    flex-shrink: 0;
   }
 
   /* Cards */
@@ -5533,36 +5513,29 @@ function PartyPanel({ gold, gems, starDust, party, recruitCost, onRecruit, maxPa
   `;
 }
 
-function PlayerStats({ stats, enemyHP }) {
-  const enemyRef = Math.max(enemyHP || 1, 1);
-  const hpPct = Math.min(100, (stats.totalHP / (enemyRef * 3)) * 100);
-  const dmgPct = Math.min(100, (stats.totalDmg / enemyRef) * 100);
+function PlayerStats({ stats }) {
   const frontHP = stats.frontHP || stats.totalHP;
   const backHP = stats.backHP || 0;
+  const dodge = ((stats.piety ? stats.piety.wipeDodge : 0) || 0);
+  const dmgReduce = ((stats.partyDmgReduceAcc || 0) * 100);
+  const mf = engine.getMagicFind();
   return html`
     <div class="card">
       <div class="card-title">Player Stats</div>
-      <div class="stat-bar-container">
-        <div class="stat-bar-row">
-          <span class="stat-bar-label">HP</span>
-          <div class="stat-bar-track">
-            <div class="stat-bar-fill stat-bar-fill-hp" style=${{ width: hpPct + '%' }}></div>
-          </div>
-          <span class="stat-bar-value" style=${{ color: '#e94560' }}>${formatNumber(stats.totalHP)}</span>
+      <div class="stats-primary">
+        <div class="stat-big">
+          <span class="stat-big-label">Party HP</span>
+          <span class="stat-big-value" style=${{ color: '#e94560' }}>${formatNumber(stats.totalHP)}</span>
         </div>
-        <div style=${{ display: 'flex', gap: '12px', fontSize: '0.7rem', color: '#888', marginBottom: '6px', marginLeft: '58px', minHeight: '1em', visibility: backHP > 0 ? 'visible' : 'hidden' }}>
-          <span>Front: ${formatNumber(frontHP)}</span>
-          <span>Back: ${formatNumber(backHP)}</span>
-        </div>
-        <div class="stat-bar-row">
-          <span class="stat-bar-label">DMG</span>
-          <div class="stat-bar-track">
-            <div class="stat-bar-fill stat-bar-fill-dmg" style=${{ width: dmgPct + '%' }}></div>
-          </div>
-          <span class="stat-bar-value" style=${{ color: '#ffa726' }}>${formatNumber(stats.totalDmg)}</span>
+        <div class="stat-big">
+          <span class="stat-big-label">Damage</span>
+          <span class="stat-big-value" style=${{ color: '#ffa726' }}>${formatNumber(stats.totalDmg)}</span>
         </div>
       </div>
-      <div class="stats-grid" style=${{ marginTop: '8px' }}>
+      <div style=${{ fontSize: '0.7rem', color: '#888', marginBottom: '6px', textAlign: 'center', minHeight: '1em', visibility: backHP > 0 ? 'visible' : 'hidden' }}>
+        Front: ${formatNumber(frontHP)} | Back: ${formatNumber(backHP)}
+      </div>
+      <div class="stats-grid">
         <div class="stat-item">
           <span class="stat-label">Crit</span>
           <span class="stat-val">${(stats.totalCritChance * 100).toFixed(1)}%</span>
@@ -5570,6 +5543,22 @@ function PlayerStats({ stats, enemyHP }) {
         <div class="stat-item">
           <span class="stat-label">Regen/s</span>
           <span class="stat-val">${formatNumber(stats.regenPerSec)}</span>
+        </div>
+        <div class="stat-item">
+          <span class="stat-label">Dodge</span>
+          <span class="stat-val">${dodge.toFixed(1)}%</span>
+        </div>
+        <div class="stat-item">
+          <span class="stat-label">Dmg Red</span>
+          <span class="stat-val">${dmgReduce.toFixed(1)}%</span>
+        </div>
+        <div class="stat-item">
+          <span class="stat-label">MF</span>
+          <span class="stat-val">${mf.effective.toFixed(1)}%</span>
+        </div>
+        <div class="stat-item">
+          <span class="stat-label">Equip Rate</span>
+          <span class="stat-val">${(engine.getEquipBonusRate() * 100).toFixed(1)}%</span>
         </div>
       </div>
       <div style=${{ marginTop: '8px', fontSize: '0.75rem', color: '#ce93d8', borderTop: '1px solid #0f3460', paddingTop: '6px', minHeight: '1.2em', visibility: (stats.piety && stats.piety.wipeDodge > 0.01) ? 'visible' : 'hidden' }}>
@@ -7114,7 +7103,7 @@ function App() {
           roomsInFloor=${roomsInFloor}
         />
 
-        <${PlayerStats} stats=${playerStats} enemyHP=${engine._getEnemyStats(s.dungeon.currentFloor, false).hp} />
+        <${PlayerStats} stats=${playerStats} />
 
         <div class="action-bar">
           ${alchemistUnlocked && html`
