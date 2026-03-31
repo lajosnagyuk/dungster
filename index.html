@@ -3039,15 +3039,16 @@ class GameEngine {
       events.push({ type: 'enemyAttack', dmg: 0, dodged: true });
     }
 
-    // regen: at least 1% of maxHP
-    const regenAmount = Math.max(player.regenPerSec, cs.playerMaxHP * 0.01);
-    cs.playerHP += regenAmount;
-    cs.playerHP = Math.min(cs.playerHP, cs.playerMaxHP);
-
+    // death check BEFORE regen
     if (cs.playerHP <= 0) {
       cs.playerHP = 0;
       return { combatEnded: true, won: false, isBoss: cs.isBoss, rounds: cs.round, events, floor: cs.floor, room: cs.room };
     }
+
+    // regen: at least 1% of maxHP (only if alive)
+    const regenAmount = Math.max(player.regenPerSec, cs.playerMaxHP * 0.01);
+    cs.playerHP += regenAmount;
+    cs.playerHP = Math.min(cs.playerHP, cs.playerMaxHP);
 
     // stalemate check
     if (cs.round >= 200) {
@@ -3167,7 +3168,7 @@ class GameEngine {
     this.state.dungeon.lastWipeFloor = floor;
     this.state.totalDeaths++;
     output.wiped = true;
-    const checkpoint = Math.max(1, Math.floor((floor - 1) / this.config.dungeon.checkpointInterval) * this.config.dungeon.checkpointInterval);
+    const checkpoint = Math.max(1, Math.floor((floor - 1) / this.config.dungeon.bossInterval) * this.config.dungeon.bossInterval + 1);
     this.state.dungeon.currentFloor = checkpoint;
     this.state.dungeon.currentRoom = 0;
     this.state.dungeon.wipeCooldown = 3;
@@ -3217,7 +3218,7 @@ class GameEngine {
       this.state.dungeon.lastWipeFloor = floor;
       this.state.totalDeaths++;
       result.wiped = true;
-      const checkpoint = Math.max(1, Math.floor((floor - 1) / this.config.dungeon.checkpointInterval) * this.config.dungeon.checkpointInterval);
+      const checkpoint = Math.max(1, Math.floor((floor - 1) / this.config.dungeon.bossInterval) * this.config.dungeon.bossInterval + 1);
       this.state.dungeon.currentFloor = checkpoint;
       this.state.dungeon.currentRoom = 0;
       this.state.dungeon.wipeCooldown = 3;
@@ -3324,7 +3325,7 @@ class GameEngine {
         results.wiped = true;
         results.maxFloorReached = floor;
         // on wipe, return to last checkpoint
-        const checkpoint = Math.max(1, Math.floor((floor - 1) / this.config.dungeon.checkpointInterval) * this.config.dungeon.checkpointInterval);
+        const checkpoint = Math.max(1, Math.floor((floor - 1) / this.config.dungeon.bossInterval) * this.config.dungeon.bossInterval + 1);
         this.state.dungeon.currentFloor = checkpoint;
         this.state.dungeon.currentRoom = 0;
         break;
@@ -4500,7 +4501,6 @@ const CONFIG = {
   },
 
   dungeon: {
-    checkpointInterval: 10,
     bossInterval: 5,
     baseRoomTime: 2,
   },
