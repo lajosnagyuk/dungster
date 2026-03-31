@@ -426,7 +426,9 @@
     margin-left: 8px;
   }
   .collection-item-found { border-left-color: #4fc3f7; }
+  .collection-item-enhanced { border-left-color: #ffd700; }
   .collection-item-hidden { color: #555; }
+  .enhance-tier { color: #ffd700; font-weight: bold; font-size: 0.7rem; margin-left: 4px; }
   .collection-progress-bar {
     width: 80px;
     height: 6px;
@@ -1508,10 +1510,13 @@ const GUILD_MISSIONS = [
 
 const FORGE_REROLL_COST = { common: 10, uncommon: 20, rare: 40, epic: 80, legendary: 200, mythic: 500 };
 
+const ENHANCE_BASE_COST = { common: 15, uncommon: 30, rare: 60, epic: 120, legendary: 300, mythic: 750 };
+const ENHANCE_SUCCESS_RATE = [1.0, 1.0, 1.0, 0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3];
+
 const FORGE_RECIPES = [
   { id: 'reroll', name: 'Reroll Item', desc: 'Get a random item (cost scales with rarity)', essenceCost: 0, gemCost: 0 },
   { id: 'transmute', name: 'Transmute', desc: 'Convert 100 essence into 1 gem', essenceCost: 100, gemCost: 0 },
-  { id: 'enhance', name: 'Enhance Item', desc: '50% chance to double a random item bonus', essenceCost: 50, gemCost: 1 },
+  { id: 'enhance', name: 'Enhance Item', desc: 'Enhance a specific item (+0 to +10)', essenceCost: 0, gemCost: 0 },
 ];
 
 // ============================================================
@@ -3947,8 +3952,8 @@ class GameEngine {
     for (const idStr of Object.keys(this.state.itemCollection)) {
       const item = typeof ITEM_CATALOG !== 'undefined' ? ITEM_CATALOG[parseInt(idStr)] : null;
       if (item) {
-        const enhanced = this.state.itemCollection[idStr] && this.state.itemCollection[idStr].enhanced;
-        b[item.bonus.type] += item.bonus.value * (enhanced ? 2 : 1);
+        const tier = (this.state.itemCollection[idStr] && this.state.itemCollection[idStr].enhanceTier) || 0;
+        b[item.bonus.type] += item.bonus.value * (1 + tier * 0.2);
       }
     }
     // Milestone bonuses
@@ -4173,24 +4178,24 @@ class GameEngine {
     return true;
   }
 
-  forgeEnhance() {
-    const recipe = FORGE_RECIPES[2];
-    if (this.state.essenceFromDuplicates < recipe.essenceCost) return false;
-    if (this.state.gems < recipe.gemCost) return false;
-    this.state.essenceFromDuplicates -= recipe.essenceCost;
-    this.state.gems -= recipe.gemCost;
-    const success = this.rng.next() < 0.5;
-    if (success) {
-      // Find a random collected item and mark as enhanced
-      const collectedIds = Object.keys(this.state.itemCollection).filter(id => this.state.itemCollection[id] && !this.state.itemCollection[id].enhanced);
-      if (collectedIds.length > 0) {
-        const pickId = collectedIds[Math.floor(this.rng.next() * collectedIds.length)];
-        this.state.itemCollection[pickId] = { collected: true, enhanced: true };
-        this._collBonusCacheCount = -1; // invalidate cache
-        return { success: true, itemId: parseInt(pickId) };
-      }
+  enhanceItem(itemId) {
+    const idStr = String(itemId);
+    const entry = this.state.itemCollection[idStr];
+    if (!entry || !entry.collected) return { success: false, reason: 'Item not collected' };
+    const item = typeof ITEM_CATALOG !== 'undefined' ? ITEM_CATALOG[itemId] : null;
+    if (!item) return { success: false, reason: 'Item not found' };
+    const currentTier = entry.enhanceTier || 0;
+    if (currentTier >= 10) return { success: false, reason: 'Already at max tier (+10)' };
+    const cost = Math.ceil(ENHANCE_BASE_COST[item.rarity] * Math.pow(currentTier + 1, 1.8));
+    if (this.state.essenceFromDuplicates < cost) return { success: false, reason: 'Not enough essence' };
+    this.state.essenceFromDuplicates -= cost;
+    const roll = this.rng.next() < ENHANCE_SUCCESS_RATE[currentTier];
+    if (roll) {
+      entry.enhanceTier = currentTier + 1;
+      this._collBonusCacheCount = -1;
+      return { success: true, newTier: currentTier + 1, cost };
     }
-    return { success: false };
+    return { success: false, reason: 'Enhancement failed', cost };
   }
 
   // ---- Blessing Combos ----
@@ -4646,7 +4651,7 @@ function formatDuration(seconds) {
 // ============================================================
 
 const SAVE_KEY = 'dungster-save';
-const SAVE_VERSION = 13;
+const SAVE_VERSION = 14;
 
 function saveGame(engine) {
   const save = {
@@ -4769,6 +4774,15 @@ function migrateSave(save) {
       if (s.potionEffects.faithGenStacks === undefined) s.potionEffects.faithGenStacks = 0;
     }
     save.version = 13;
+  }
+  if (save.version === 13) {
+    const s = save.state;
+    for (const id of Object.keys(s.itemCollection)) {
+      if (s.itemCollection[id] && s.itemCollection[id].enhanced) {
+        s.itemCollection[id] = { collected: true, enhanceTier: 1 };
+      }
+    }
+    save.version = 14;
   }
   return save;
 }
@@ -6137,11 +6151,14 @@ function CollectionCodex({ itemCollection, itemCollectionCount, essenceFromDupli
                   <div style=${{ maxHeight: '200px', overflowY: 'auto' }}>
                     ${(ITEMS_BY_RARITY[r] || []).map(item => {
                       const found = !!itemCollection[item.id];
+                      const tier = found && itemCollection[item.id] ? (itemCollection[item.id].enhanceTier || 0) : 0;
+                      const effectiveValue = (item.bonus.value * (1 + tier * 0.2)).toFixed(2);
                       return html`
-                        <div key=${item.id} class="collection-item ${found ? 'collection-item-found' : 'collection-item-hidden'}">
+                        <div key=${item.id} class="collection-item ${found ? (tier > 0 ? 'collection-item-enhanced' : 'collection-item-found') : 'collection-item-hidden'}">
                           ${found ? html`
                             <span class="rarity-${r}">${item.name}</span>
-                            <span style=${{ color: '#666' }}> +${item.bonus.value}% ${item.bonus.type}</span>
+                            ${tier > 0 ? html`<span class="enhance-tier">+${tier}</span>` : ''}
+                            <span style=${{ color: '#666' }}> +${effectiveValue}% ${item.bonus.type}</span>
                           ` : '???'}
                         </div>
                       `;
@@ -6231,11 +6248,29 @@ function GuildMissionsPanel({ guildMissions, gold, onAccept, onAbandon, onRefres
   `;
 }
 
-function EssenceForgePanel({ essence, gems, alchemistLevel, onReroll, onTransmute, onEnhance }) {
+function EssenceForgePanel({ essence, gems, alchemistLevel, onReroll, onTransmute, onEnhance, itemCollection }) {
   if (alchemistLevel < 5) return null;
   const [open, setOpen] = useState(false);
   const [rerollRarity, setRerollRarity] = useState('rare');
+  const [selectedEnhanceItem, setSelectedEnhanceItem] = useState(null);
   const rarities = ['common', 'uncommon', 'rare', 'epic', 'legendary', 'mythic'];
+
+  // Build collected items grouped by rarity for the enhance picker
+  const collectedByRarity = {};
+  for (const r of rarities) collectedByRarity[r] = [];
+  for (const idStr of Object.keys(itemCollection || {})) {
+    const item = ITEM_CATALOG[parseInt(idStr)];
+    if (item && itemCollection[idStr]) {
+      const tier = itemCollection[idStr].enhanceTier || 0;
+      if (tier < 10) collectedByRarity[item.rarity].push({ ...item, currentTier: tier });
+    }
+  }
+
+  const selectedItem = selectedEnhanceItem != null ? ITEM_CATALOG[selectedEnhanceItem] : null;
+  const selectedEntry = selectedItem && itemCollection ? itemCollection[selectedEnhanceItem] : null;
+  const selectedTier = selectedEntry ? (selectedEntry.enhanceTier || 0) : 0;
+  const enhanceCost = selectedItem ? Math.ceil(ENHANCE_BASE_COST[selectedItem.rarity] * Math.pow(selectedTier + 1, 1.8)) : 0;
+  const successRate = selectedTier < 10 ? ENHANCE_SUCCESS_RATE[selectedTier] : 0;
 
   return html`
     <div class="card">
@@ -6274,8 +6309,32 @@ function EssenceForgePanel({ essence, gems, alchemistLevel, onReroll, onTransmut
           <div class="forge-item">
             <div class="forge-name">${FORGE_RECIPES[2].name}</div>
             <div class="forge-desc">${FORGE_RECIPES[2].desc}</div>
-            <div class="forge-cost">${FORGE_RECIPES[2].essenceCost} essence + ${FORGE_RECIPES[2].gemCost} gem</div>
-            <button class="btn btn-forge" disabled=${essence < 50 || gems < 1} onClick=${onEnhance}>Enhance</button>
+            <div style=${{ marginTop: '4px' }}>
+              <select style=${{ width: '100%', padding: '4px', background: '#16213e', color: '#e0e0e0', border: '1px solid #0f3460', borderRadius: '4px', fontSize: '0.75rem' }}
+                onChange=${(e) => setSelectedEnhanceItem(e.target.value ? parseInt(e.target.value) : null)}
+                value=${selectedEnhanceItem != null ? selectedEnhanceItem : ''}>
+                <option value="">-- Select item --</option>
+                ${rarities.map(r => {
+                  const items = collectedByRarity[r];
+                  if (items.length === 0) return null;
+                  return items.map(it => html`
+                    <option key=${it.id} value=${it.id}>[${r.charAt(0).toUpperCase()}] ${it.name} +${it.currentTier}</option>
+                  `);
+                })}
+              </select>
+            </div>
+            ${selectedItem && html`
+              <div style=${{ fontSize: '0.75rem', marginTop: '4px', color: '#aaa' }}>
+                <div>Current: <span class="enhance-tier">+${selectedTier}</span> | Next: <span class="enhance-tier">+${selectedTier + 1}</span></div>
+                <div>Cost: <span style=${{ color: essence >= enhanceCost ? '#4fc3f7' : '#e94560' }}>${formatNumber(enhanceCost)} essence</span></div>
+                <div>Success: ${Math.round(successRate * 100)}%</div>
+              </div>
+            `}
+            <button class="btn btn-forge"
+              disabled=${!selectedItem || essence < enhanceCost || selectedTier >= 10}
+              onClick=${() => selectedEnhanceItem != null && onEnhance(selectedEnhanceItem)}>
+              Enhance${selectedItem ? ' (' + formatNumber(enhanceCost) + ' essence)' : ''}
+            </button>
           </div>
         </div>
       `}
@@ -6698,13 +6757,15 @@ function App() {
     }
   }, []);
 
-  const handleForgeEnhance = useCallback(() => {
-    const result = engine.forgeEnhance();
+  const handleForgeEnhance = useCallback((itemId) => {
+    const result = engine.enhanceItem(itemId);
     if (result && result.success) {
-      const item = typeof ITEM_CATALOG !== 'undefined' ? ITEM_CATALOG[result.itemId] : null;
-      addToast('achievement', 'Enhanced ' + (item ? item.name : 'item') + ' -- bonus doubled!');
+      const item = typeof ITEM_CATALOG !== 'undefined' ? ITEM_CATALOG[itemId] : null;
+      addToast('achievement', 'Enhanced ' + (item ? item.name : 'item') + ' to +' + result.newTier + '! (cost: ' + formatNumber(result.cost) + ' essence)');
+    } else if (result && result.cost) {
+      addToast('boss', 'Enhancement failed! ' + formatNumber(result.cost) + ' essence consumed.');
     } else if (result) {
-      addToast('boss', 'Enhancement failed! Materials consumed.');
+      addToast('boss', result.reason || 'Enhancement failed!');
     }
   }, []);
 
@@ -7212,6 +7273,7 @@ function App() {
               onReroll=${handleForgeReroll}
               onTransmute=${handleForgeTransmute}
               onEnhance=${handleForgeEnhance}
+              itemCollection=${s.itemCollection || {}}
             />
           `}
 
