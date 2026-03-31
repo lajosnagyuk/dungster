@@ -3001,6 +3001,8 @@ class GameEngine {
       room: room,
       round: 0,
       isBoss: isBoss,
+      pietyDodgeUsed: false,
+      shieldUsed: false,
     };
   }
 
@@ -3041,6 +3043,26 @@ class GameEngine {
 
     // death check BEFORE regen
     if (cs.playerHP <= 0) {
+      // piety wipe dodge (once per combat)
+      if (!cs.pietyDodgeUsed) {
+        let dodgeChance = this._getPietyBonuses().wipeDodge;
+        if (this.state.meditations && this.state.meditations.innerPeace) dodgeChance += 3;
+        if (dodgeChance > 0 && this.rng.next() * 100 < dodgeChance) {
+          cs.pietyDodgeUsed = true;
+          cs.playerHP = cs.playerMaxHP * 0.3;
+          events.push({ type: 'wipeDodge', source: 'piety' });
+          return { combatEnded: false, won: false, isBoss: cs.isBoss, rounds: cs.round, events, floor: cs.floor, room: cs.room };
+        }
+      }
+      // HP potion wipe shield (once per combat)
+      if (!cs.shieldUsed && this.state.potionEffects && this.state.potionEffects.wipeShieldCount > 0) {
+        cs.shieldUsed = true;
+        this.state.potionEffects.wipeShieldCount--;
+        cs.playerHP = cs.playerMaxHP * 0.3;
+        events.push({ type: 'wipeDodge', source: 'potion' });
+        return { combatEnded: false, won: false, isBoss: cs.isBoss, rounds: cs.round, events, floor: cs.floor, room: cs.room };
+      }
+      // no saves left
       cs.playerHP = 0;
       return { combatEnded: true, won: false, isBoss: cs.isBoss, rounds: cs.round, events, floor: cs.floor, room: cs.room };
     }
@@ -3130,44 +3152,9 @@ class GameEngine {
   _processCombatLoss(result) {
     const floor = result.floor;
     const room = result.room;
-    const output = { won: false, goldEarned: 0, lootDropped: false, lootGold: 0, isBoss: result.isBoss, gemEarned: false, wiped: false, floor, room };
-
-    // Piety wipe dodge
-    let dodgeChance = this._getPietyBonuses().wipeDodge;
-    if (this.state.meditations && this.state.meditations.innerPeace) dodgeChance += 3;
-    if (dodgeChance > 0 && this.rng.next() * 100 < dodgeChance) {
-      output.won = true;
-      output.dodged = true;
-      this.state.dungeon.currentRoom++;
-      if (this.state.dungeon.currentRoom >= this._getRoomsForFloor(floor)) {
-        this.state.dungeon.currentFloor++;
-        this.state.dungeon.currentRoom = 0;
-        if (this.state.dungeon.currentFloor > this.state.dungeon.maxFloor) {
-          this.state.dungeon.maxFloor = this.state.dungeon.currentFloor;
-        }
-      }
-      return output;
-    }
-
-    // HP potion wipe shield
-    if (this.state.potionEffects && this.state.potionEffects.wipeShieldCount > 0) {
-      this.state.potionEffects.wipeShieldCount--;
-      output.won = true;
-      output.shieldUsed = true;
-      this.state.dungeon.currentRoom++;
-      if (this.state.dungeon.currentRoom >= this._getRoomsForFloor(floor)) {
-        this.state.dungeon.currentFloor++;
-        this.state.dungeon.currentRoom = 0;
-        if (this.state.dungeon.currentFloor > this.state.dungeon.maxFloor) {
-          this.state.dungeon.maxFloor = this.state.dungeon.currentFloor;
-        }
-      }
-      return output;
-    }
-
+    const output = { won: false, goldEarned: 0, lootDropped: false, lootGold: 0, isBoss: result.isBoss, gemEarned: false, wiped: true, floor, room };
     this.state.dungeon.lastWipeFloor = floor;
     this.state.totalDeaths++;
-    output.wiped = true;
     const checkpoint = Math.max(1, Math.floor((floor - 1) / this.config.dungeon.bossInterval) * this.config.dungeon.bossInterval + 1);
     this.state.dungeon.currentFloor = checkpoint;
     this.state.dungeon.currentRoom = 0;
@@ -3184,37 +3171,6 @@ class GameEngine {
     result.isBoss = combat.isBoss;
 
     if (!combat.won) {
-      // Piety wipe dodge
-      let dodgeChance = this._getPietyBonuses().wipeDodge;
-      if (this.state.meditations && this.state.meditations.innerPeace) dodgeChance += 3;
-      if (dodgeChance > 0 && this.rng.next() * 100 < dodgeChance) {
-        result.won = true;
-        result.dodged = true;
-        this.state.dungeon.currentRoom++;
-        if (this.state.dungeon.currentRoom >= this._getRoomsForFloor(floor)) {
-          this.state.dungeon.currentFloor++;
-          this.state.dungeon.currentRoom = 0;
-          if (this.state.dungeon.currentFloor > this.state.dungeon.maxFloor) {
-            this.state.dungeon.maxFloor = this.state.dungeon.currentFloor;
-          }
-        }
-        return result;
-      }
-      // HP potion wipe shield
-      if (this.state.potionEffects && this.state.potionEffects.wipeShieldCount > 0) {
-        this.state.potionEffects.wipeShieldCount--;
-        result.won = true;
-        result.shieldUsed = true;
-        this.state.dungeon.currentRoom++;
-        if (this.state.dungeon.currentRoom >= this._getRoomsForFloor(floor)) {
-          this.state.dungeon.currentFloor++;
-          this.state.dungeon.currentRoom = 0;
-          if (this.state.dungeon.currentFloor > this.state.dungeon.maxFloor) {
-            this.state.dungeon.maxFloor = this.state.dungeon.currentFloor;
-          }
-        }
-        return result;
-      }
       this.state.dungeon.lastWipeFloor = floor;
       this.state.totalDeaths++;
       result.wiped = true;
@@ -3302,10 +3258,21 @@ class GameEngine {
       const combat = this.resolveCombat(floor, room);
 
       if (!combat.won) {
+        let saved = false;
+        // Piety wipe dodge
+        let dodgeChance = this._getPietyBonuses().wipeDodge;
+        if (this.state.meditations && this.state.meditations.innerPeace) dodgeChance += 3;
+        if (dodgeChance > 0 && this.rng.next() * 100 < dodgeChance) {
+          saved = true;
+          results.dodged = true;
+        }
         // HP potion wipe shield
-        if (this.state.potionEffects && this.state.potionEffects.wipeShieldCount > 0) {
+        if (!saved && this.state.potionEffects && this.state.potionEffects.wipeShieldCount > 0) {
           this.state.potionEffects.wipeShieldCount--;
+          saved = true;
           results.shieldUsed = true;
+        }
+        if (saved) {
           // survive the wipe, skip to next room
           room++;
           if (room >= this._getRoomsForFloor(floor)) {
@@ -6975,9 +6942,13 @@ function App() {
       if (engine.state.totalDeaths > prevDeaths) {
         soundEngine.play('wipe');
       }
-      if (engine.lastRunResult && engine.lastRunResult.dodged) {
-        addToast('milestone', 'Divine Intervention! Dodged a wipe!');
-        engine.lastRunResult.dodged = false;
+      if (events.combatRound && events.combatRound.events) {
+        for (const e of events.combatRound.events) {
+          if (e.type === 'wipeDodge') {
+            if (e.source === 'piety') addToast('milestone', 'Divine intervention! The party fights on!');
+            else if (e.source === 'potion') addToast('milestone', 'Potion shield! The party fights on!');
+          }
+        }
       }
       // item drop toast
       if (engine.lastRunResult && engine.lastRunResult.itemDrop) {
