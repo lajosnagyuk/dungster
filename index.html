@@ -494,6 +494,67 @@
     to { opacity: 0; }
   }
 
+  /* Floating damage/heal numbers */
+  .floating-numbers { position: absolute; top: 0; left: 0; right: 0; bottom: 0; pointer-events: none; overflow: hidden; }
+  .floating-number {
+    position: absolute;
+    font-weight: bold;
+    font-size: 1.2rem;
+    text-shadow: 0 0 4px rgba(0,0,0,0.8);
+    animation: float-up 1.5s ease-out forwards;
+    pointer-events: none;
+  }
+  .floating-dmg { color: #ff6b6b; }
+  .floating-heal { color: #69db7c; }
+  .floating-crit { color: #ffd43b; font-size: 1.5rem; }
+  @keyframes float-up {
+    0% { opacity: 1; transform: translateY(0) scale(1); }
+    70% { opacity: 1; }
+    100% { opacity: 0; transform: translateY(-80px) scale(0.8); }
+  }
+
+  /* Skill bar */
+  .skill-bar {
+    display: flex;
+    gap: 6px;
+    padding: 6px;
+    flex-wrap: wrap;
+  }
+  .skill-btn {
+    position: relative;
+    width: 60px;
+    height: 48px;
+    border: 1px solid #0f3460;
+    border-radius: 6px;
+    background: #16213e;
+    color: #e0e0e0;
+    cursor: pointer;
+    font-size: 0.6rem;
+    font-weight: bold;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    transition: border-color 0.2s, box-shadow 0.2s;
+  }
+  .skill-btn.skill-dmg { border-color: #e94560; }
+  .skill-btn.skill-heal { border-color: #69db7c; }
+  .skill-btn.skill-ready { box-shadow: 0 0 8px rgba(79, 195, 247, 0.4); }
+  .skill-btn:disabled { opacity: 0.4; cursor: not-allowed; box-shadow: none; }
+  .skill-btn:hover:not(:disabled) { filter: brightness(1.2); }
+  .skill-cd-overlay {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    background: rgba(0,0,0,0.6);
+    color: #4fc3f7;
+    font-size: 0.7rem;
+    text-align: center;
+    padding: 1px 0;
+  }
+
   /* Boss indicators */
   .boss-floor { color: #e94560; font-weight: bold; }
   .boss-warning {
@@ -1528,6 +1589,60 @@ const RELIC_INFO = {
   prayerBeads: { name: 'Prayer Beads', desc: '-15% devotion drain per level', maxLevel: 3, costs: [10, 25, 60] },
   divineCharm: { name: 'Divine Charm', desc: '+1 blessing tier cap per level', maxLevel: 2, costs: [15, 40] },
   sacredTome: { name: 'Sacred Tome', desc: '+10% blessing effects per level', maxLevel: 3, costs: [12, 30, 70] },
+};
+
+// ============================================================
+// SKILL CONFIG
+// ============================================================
+
+const SKILL_CONFIG = {
+  heroicStrike: {
+    name: 'Heroic Strike',
+    abbr: 'H.STR',
+    desc: 'Massive damage to current enemy',
+    type: 'damage',
+    baseCooldown: 60,
+    baseMult: 5.0,
+    hero: true,
+  },
+  shieldWall: {
+    name: 'Shield Wall',
+    abbr: 'SHLD',
+    desc: 'Heal party for 25% max HP',
+    type: 'heal',
+    baseCooldown: 30,
+    baseMult: 0.25,
+    classReq: 'warrior',
+  },
+  shadowStrike: {
+    name: 'Shadow Strike',
+    abbr: 'SHDW',
+    desc: 'Critical strike burst',
+    type: 'damage',
+    baseCooldown: 20,
+    baseMult: 3.0,
+    alwaysCrit: true,
+    classReq: 'rogue',
+  },
+  divineLight: {
+    name: 'Divine Light',
+    abbr: 'HEAL',
+    desc: 'Restore HP over 5s',
+    type: 'heal',
+    baseCooldown: 25,
+    baseMult: 0.40,
+    duration: 5,
+    classReq: 'cleric',
+  },
+  arcaneBlast: {
+    name: 'Arcane Blast',
+    abbr: 'ARCN',
+    desc: 'Massive arcane damage',
+    type: 'damage',
+    baseCooldown: 15,
+    baseMult: 4.0,
+    classReq: 'mage',
+  },
 };
 
 // ============================================================
@@ -2702,6 +2817,9 @@ class GameEngine {
 
       runTimings: [],
       currentRunStart: 0,
+
+      skillCooldowns: {},
+      skillEffects: [],
     };
 
     for (const name of Object.keys(this.config.buildings)) {
@@ -3145,6 +3263,68 @@ class GameEngine {
     }
 
     return { combatEnded: false, won: false, isBoss: cs.isBoss, rounds: cs.round, events, floor: cs.floor, room: cs.room };
+  }
+
+  getAvailableSkills() {
+    const skills = ['heroicStrike'];
+    const classesInParty = new Set(this.state.party.map(m => m.classType));
+    for (const [id, cfg] of Object.entries(SKILL_CONFIG)) {
+      if (cfg.classReq && classesInParty.has(cfg.classReq)) skills.push(id);
+    }
+    return skills;
+  }
+
+  getEffectiveCooldown(skillId) {
+    const cfg = SKILL_CONFIG[skillId];
+    if (!cfg) return 0;
+    const atLevel = this.state.buildings.arcaneTower ? this.state.buildings.arcaneTower.level : 0;
+    return cfg.baseCooldown / (1 + atLevel * 0.02);
+  }
+
+  getSkillPower(skillId) {
+    const cfg = SKILL_CONFIG[skillId];
+    if (!cfg) return 0;
+    const atLevel = this.state.buildings.arcaneTower ? this.state.buildings.arcaneTower.level : 0;
+    return cfg.baseMult * (1 + atLevel * 0.03);
+  }
+
+  activateSkill(skillId) {
+    if (!this.state.dungeon.inCombat || !this.state.dungeon.combatState) return null;
+    if (this.state.skillCooldowns[skillId] && this.state.skillCooldowns[skillId] > 0) return null;
+    const cfg = SKILL_CONFIG[skillId];
+    if (!cfg) return null;
+
+    const player = this._calculatePlayerStats();
+    const power = this.getSkillPower(skillId);
+    const cs = this.state.dungeon.combatState;
+    let value = 0;
+    let isCrit = false;
+
+    if (cfg.type === 'damage') {
+      value = player.totalDmg * power;
+      if (cfg.alwaysCrit) {
+        value *= player.critMultiplier;
+        isCrit = true;
+      }
+      cs.enemyHP -= value;
+      if (cs.enemyHP < 0) cs.enemyHP = 0;
+    } else if (cfg.type === 'heal') {
+      if (cfg.duration) {
+        value = player.totalHP * power;
+        this.state.skillEffects.push({
+          skillId,
+          totalValue: value,
+          duration: cfg.duration,
+          remainingTime: cfg.duration,
+        });
+      } else {
+        value = player.totalHP * power;
+        cs.playerHP = Math.min(cs.playerHP + value, cs.playerMaxHP);
+      }
+    }
+
+    this.state.skillCooldowns[skillId] = this.getEffectiveCooldown(skillId);
+    return { skillId, type: cfg.type, value, crit: isCrit };
   }
 
   _processCombatWin(result) {
@@ -4408,6 +4588,30 @@ class GameEngine {
       }
     }
 
+    // skill cooldown tick-down
+    if (this.state.skillCooldowns) {
+      for (const id of Object.keys(this.state.skillCooldowns)) {
+        this.state.skillCooldowns[id] -= deltaSeconds;
+        if (this.state.skillCooldowns[id] <= 0) delete this.state.skillCooldowns[id];
+      }
+    }
+
+    // skill heal-over-time effects
+    if (this.state.skillEffects && this.state.skillEffects.length > 0) {
+      for (let i = this.state.skillEffects.length - 1; i >= 0; i--) {
+        const fx = this.state.skillEffects[i];
+        fx.remainingTime -= deltaSeconds;
+        if (this.state.dungeon.combatState) {
+          const healPerSec = fx.totalValue / fx.duration;
+          this.state.dungeon.combatState.playerHP = Math.min(
+            this.state.dungeon.combatState.playerHP + healPerSec * deltaSeconds,
+            this.state.dungeon.combatState.playerMaxHP
+          );
+        }
+        if (fx.remainingTime <= 0) this.state.skillEffects.splice(i, 1);
+      }
+    }
+
     // dungeon auto-progress
     if (this.state.dungeon.isRunning) {
       // clear combat display from previous tick's ended combat
@@ -4574,6 +4778,7 @@ const CONFIG = {
     tavern:      { baseCost: 50,  growthRate: 1.18, linearFactor: 0.06 },
     alchemist:   { baseCost: 30,  growthRate: 1.14, linearFactor: 0.05 },
     guildHall:   { baseCost: 100, growthRate: 1.20, linearFactor: 0.04 },
+    arcaneTower: { baseCost: 40,  growthRate: 1.16, linearFactor: 0.05 },
   },
 
   upgrades: {
@@ -4639,6 +4844,7 @@ const CONFIG = {
     tavernUnlock:     { type: 'floor', threshold: 8 },
     alchemistUnlock:  { type: 'floor', threshold: 15 },
     guildHallUnlock:  { type: 'floor', threshold: 30 },
+    arcaneTowerUnlock: { type: 'floor', threshold: 20 },
   },
 };
 
@@ -4767,7 +4973,7 @@ function formatDuration(seconds) {
 // ============================================================
 
 const SAVE_KEY = 'dungster-save';
-const SAVE_VERSION = 14;
+const SAVE_VERSION = 15;
 
 function saveGame(engine) {
   const save = {
@@ -4900,6 +5106,15 @@ function migrateSave(save) {
       }
     }
     save.version = 14;
+  }
+  if (save.version === 14) {
+    const s = save.state;
+    if (!s.skillCooldowns) s.skillCooldowns = {};
+    if (!s.skillEffects) s.skillEffects = [];
+    if (!s.buildings.arcaneTower) {
+      s.buildings.arcaneTower = { level: 0, unlocked: false };
+    }
+    save.version = 15;
   }
   return save;
 }
@@ -5066,6 +5281,7 @@ const BUILDING_INFO = {
   tavern: { name: 'Tavern', desc: 'Recruit party members here' },
   alchemist: { name: 'Alchemist', desc: 'Increases HP by 3% per level' },
   guildHall: { name: 'Guild Hall', desc: 'Manage formations and guild upgrades' },
+  arcaneTower: { name: 'Arcane Tower', desc: 'Reduces skill cooldowns and increases skill power' },
 };
 
 const CLASS_INFO = {
@@ -5185,7 +5401,8 @@ function DungeonStatus({ dungeon, roomsInFloor }) {
   const enemyHpPct = cs ? Math.max(0, cs.enemyHP / cs.enemyMaxHP * 100) : 0;
 
   return html`
-    <div class="card">
+    <div class="card" style=${{ position: 'relative' }}>
+      <${FloatingNumbers} />
       <div class="card-title">Dungeon</div>
       <div class="dungeon-status">
         <div class="dungeon-stat">
@@ -5537,6 +5754,63 @@ function RelicsPanel({ gems, relics, templeLevel, onPurchase }) {
                   `
               }
             </div>
+          `;
+        })}
+      </div>
+    </div>
+  `;
+}
+
+// Floating numbers system
+let floatingNumberId = 0;
+let floatingNumbers = [];
+function addFloatingNumber(type, value, crit) {
+  const x = 20 + Math.random() * 60;
+  floatingNumbers.push({ id: ++floatingNumberId, type, value, crit, x, timestamp: Date.now() });
+}
+function cleanupFloatingNumbers() {
+  const now = Date.now();
+  floatingNumbers = floatingNumbers.filter(f => now - f.timestamp < 1500);
+}
+
+function FloatingNumbers() {
+  cleanupFloatingNumbers();
+  if (floatingNumbers.length === 0) return null;
+  return html`
+    <div class="floating-numbers">
+      ${floatingNumbers.map(f => html`
+        <div key=${f.id}
+          class="floating-number ${f.crit ? 'floating-crit' : f.type === 'heal' ? 'floating-heal' : 'floating-dmg'}"
+          style=${{ left: f.x + '%', top: '40%' }}>
+          ${f.type === 'heal' ? '+' : '-'}${formatNumber(f.value)}
+        </div>
+      `)}
+    </div>
+  `;
+}
+
+function SkillBar({ skills, cooldowns, inCombat, onActivate }) {
+  return html`
+    <div class="card">
+      <div class="card-title">Skills</div>
+      <div class="skill-bar">
+        ${skills.map(id => {
+          const cfg = SKILL_CONFIG[id];
+          if (!cfg) return null;
+          const cd = cooldowns[id] || 0;
+          const onCooldown = cd > 0;
+          const ready = inCombat && !onCooldown;
+          return html`
+            <button key=${id}
+              class="skill-btn ${cfg.type === 'heal' ? 'skill-heal' : 'skill-dmg'} ${ready ? 'skill-ready' : ''}"
+              disabled=${!ready}
+              onClick=${() => onActivate(id)}
+              title=${cfg.name + ': ' + cfg.desc}
+            >
+              <span>${cfg.abbr}</span>
+              <span style=${{ fontSize: '0.5rem', color: '#888' }}>${cfg.type === 'heal' ? 'HEAL' : 'DMG'}</span>
+              ${onCooldown && html`<div class="skill-cd-overlay">${Math.ceil(cd)}s</div>`}
+            </button>
           `;
         })}
       </div>
@@ -6810,6 +7084,15 @@ function App() {
     if (engine.upgradeEquipment(slot)) soundEngine.play('upgrade');
   }, []);
 
+  const handleSkillActivate = useCallback((skillId) => {
+    const result = engine.activateSkill(skillId);
+    if (result) {
+      addFloatingNumber(result.type, result.value, result.crit);
+      const cfg = SKILL_CONFIG[skillId];
+      if (cfg) addToast(result.type === 'heal' ? 'achievement' : 'boss', cfg.name + ': ' + formatNumber(result.value) + (result.crit ? ' CRIT!' : ''));
+    }
+  }, []);
+
   const handleBulkUpgrade = useCallback(() => {
     const result = engine.bulkUpgrade();
     if (result.count > 0) {
@@ -7358,6 +7641,13 @@ function App() {
         />
 
         <${PlayerStats} stats=${playerStats} />
+
+        <${SkillBar}
+          skills=${engine.getAvailableSkills()}
+          cooldowns=${s.skillCooldowns || {}}
+          inCombat=${s.dungeon.inCombat}
+          onActivate=${handleSkillActivate}
+        />
 
         <div class="action-bar">
           ${alchemistUnlocked && html`
