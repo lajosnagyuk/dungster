@@ -2586,8 +2586,9 @@ class GameEngine {
     // equipment bonuses
     const weaponLevel = this.state.upgrades.weapon.level;
     const armorLevel = this.state.upgrades.armor.level;
-    totalDmg *= (1 + weaponLevel * 0.15);
-    totalHP *= (1 + armorLevel * 0.15);
+    const equipBonusPerLevel = this.getEquipBonusRate();
+    totalDmg *= (1 + weaponLevel * equipBonusPerLevel);
+    totalHP *= (1 + armorLevel * equipBonusPerLevel);
 
     // building bonuses
     const bsLevel = this.state.buildings.blacksmith.level;
@@ -3566,6 +3567,10 @@ class GameEngine {
     return { item, isDuplicate };
   }
 
+  getEquipBonusRate() {
+    return 0.08 + 0.025 * Math.sqrt(this.state.buildings.blacksmith.level || 0);
+  }
+
   getGuildHallBonuses() {
     const level = this.state.buildings.guildHall ? this.state.buildings.guildHall.level : 0;
     return {
@@ -4384,7 +4389,7 @@ const POTION_INFO = {
 // ============================================================
 
 const BUILDING_INFO = {
-  blacksmith: { name: 'Blacksmith', desc: 'Increases damage by 5% per level' },
+  blacksmith: { name: 'Blacksmith', desc: '+5% damage per level. Improves weapon & armor effectiveness' },
   temple: { name: 'Temple', desc: 'Convert gold to faith. +10% conversion per level' },
   tavern: { name: 'Tavern', desc: 'Recruit party members here' },
   alchemist: { name: 'Alchemist', desc: 'Increases HP by 3% per level' },
@@ -4399,8 +4404,8 @@ const CLASS_INFO = {
 };
 
 const UPGRADE_INFO = {
-  weapon: { name: 'Weapon', desc: '+15% damage per level' },
-  armor: { name: 'Armor', desc: '+15% HP per level' },
+  weapon: { name: 'Weapon', desc: '+dmg per level (scales with Blacksmith)' },
+  armor: { name: 'Armor', desc: '+HP per level (scales with Blacksmith)' },
 };
 
 // ============================================================
@@ -5391,7 +5396,7 @@ function EquipmentDetailPanel({ slot, info, level, cost, gold, onUpgrade, state 
   if (slot === 'weapon') {
     breakdown = [
       { label: 'Base Damage', value: formatNumber(c.basePlayerDmg) },
-      { label: 'Weapon Bonus', value: '+' + (state.upgrades.weapon.level * 15) + '%' },
+      { label: 'Weapon Bonus', value: '+' + (state.upgrades.weapon.level * engine.getEquipBonusRate() * 100).toFixed(1) + '%' },
       { label: 'Blacksmith Bonus', value: '+' + (state.buildings.blacksmith.level * 5) + '%' },
       { label: 'Attack Blessing', value: state.blessings.attackBoost > 0 ? 'T' + state.blessings.attackBoost : '-' },
       { label: 'Star Dust Bonus', value: '+' + (state.totalStarDust * 2) + '%' },
@@ -5411,7 +5416,7 @@ function EquipmentDetailPanel({ slot, info, level, cost, gold, onUpgrade, state 
   } else {
     breakdown = [
       { label: 'Base HP', value: formatNumber(c.basePlayerHP) },
-      { label: 'Armor Bonus', value: '+' + (state.upgrades.armor.level * 15) + '%' },
+      { label: 'Armor Bonus', value: '+' + (state.upgrades.armor.level * engine.getEquipBonusRate() * 100).toFixed(1) + '%' },
       { label: 'Alchemist Bonus', value: '+' + (state.buildings.alchemist.level * 3) + '%' },
       { label: 'Defense Blessing', value: state.blessings.defenseBoost > 0 ? 'T' + state.blessings.defenseBoost : '-' },
       { label: 'Star Dust Bonus', value: '+' + (state.totalStarDust * 2) + '%' },
@@ -5432,6 +5437,7 @@ function EquipmentDetailPanel({ slot, info, level, cost, gold, onUpgrade, state 
           <h3>${info.name}</h3>
           <span class="upgrade-level">Level ${level}</span>
           <div class="upgrade-desc">${info.desc}</div>
+          <div style=${{ fontSize: '0.7rem', color: '#4fc3f7' }}>Rate: ${(engine.getEquipBonusRate() * 100).toFixed(1)}% per level (Blacksmith Lv${state.buildings.blacksmith.level})</div>
           <div class="detail-toggle" onClick=${() => setShowDetail(!showDetail)}>
             ${showDetail ? 'Hide details' : 'Show details'}
           </div>
