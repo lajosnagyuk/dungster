@@ -2547,6 +2547,7 @@ class GameEngine {
       upgrades: {
         weapon: { level: 0 },
         armor: { level: 0 },
+        equipment: { level: 0 },
       },
 
       party: [],
@@ -2895,6 +2896,9 @@ class GameEngine {
       const stacks = this.state.potionEffects.dmgBoostStacks || 1;
       totalDmg *= (1 + 0.5 * this._getPotionMultiplier(stacks));
     }
+
+    // equipment bonuses
+    regenPerSec += this._getEquipmentBonuses().regen;
 
     // piety aura
     const piety = this._getPietyBonuses();
@@ -3476,6 +3480,8 @@ class GameEngine {
     xpRate *= (1 + (this.state.guildUpgrades.xpBoost || 0) * 0.05);
     if (this.state.meditations && this.state.meditations.sacredVigil) xpRate *= 1.2;
     xpRate *= (1 + this._getPietyBonuses().xpBoost / 100);
+    const eqXP = this._getEquipmentBonuses().partyXpPct;
+    if (eqXP > 0) xpRate *= (1 + eqXP / 100);
     const levelUps = [];
     for (const member of this.state.party) {
       if (!member.xp && member.xp !== 0) member.xp = 0;
@@ -3699,6 +3705,15 @@ class GameEngine {
       discovered.push('templeMastery');
     }
 
+    // Synergy: Outfitted Party
+    if (s.upgrades.equipment && s.upgrades.equipment.level >= 3
+      && s.buildings.tavern.level >= 3
+      && s.party.length >= 2
+      && !s.synergiesDiscovered.outfittedParty) {
+      s.synergiesDiscovered.outfittedParty = true;
+      discovered.push('outfittedParty');
+    }
+
     return discovered;
   }
 
@@ -3795,6 +3810,18 @@ class GameEngine {
       this.state.essenceFromDuplicates += (essenceByRarity[rarity] || 1);
     }
     return { item, isDuplicate };
+  }
+
+  _getEquipmentBonuses() {
+    const equipLevel = this.state.upgrades.equipment ? this.state.upgrades.equipment.level : 0;
+    if (equipLevel === 0) return { regen: 0, roomSpeedPct: 0, partyXpPct: 0 };
+    const tavernLevel = this.state.buildings.tavern ? this.state.buildings.tavern.level : 0;
+    const synergyMult = (this.state.synergiesDiscovered && this.state.synergiesDiscovered.outfittedParty) ? 1.1 : 1.0;
+    return {
+      regen: equipLevel * (0.5 + tavernLevel * 0.15) * synergyMult,
+      roomSpeedPct: Math.min(40, equipLevel * (0.3 + tavernLevel * 0.1) * synergyMult),
+      partyXpPct: equipLevel * (1.0 + tavernLevel * 0.3) * synergyMult,
+    };
   }
 
   getEquipBonusRate() {
@@ -4085,6 +4112,9 @@ class GameEngine {
         // Collection roomSpeed bonus
         const collB = this._getCollectionBonuses();
         if (collB.roomSpeed) roomTime /= (1 + collB.roomSpeed / 100);
+        // Equipment clear speed bonus
+        const equipBonuses = this._getEquipmentBonuses();
+        if (equipBonuses.roomSpeedPct > 0) roomTime /= (1 + equipBonuses.roomSpeedPct / 100);
 
         while (this.state.dungeon.roomTimer >= roomTime) {
           this.state.dungeon.roomTimer -= roomTime;
@@ -4182,6 +4212,7 @@ const CONFIG = {
   upgrades: {
     weapon: { baseCost: 15, growthRate: 1.10, linearFactor: 0.08 },
     armor:  { baseCost: 20, growthRate: 1.10, linearFactor: 0.08 },
+    equipment: { baseCost: 25, growthRate: 1.12, linearFactor: 0.08 },
   },
 
   combat: {
@@ -4370,7 +4401,7 @@ function formatDuration(seconds) {
 // ============================================================
 
 const SAVE_KEY = 'dungster-save';
-const SAVE_VERSION = 10;
+const SAVE_VERSION = 11;
 
 function saveGame(engine) {
   const save = {
@@ -4470,6 +4501,11 @@ function migrateSave(save) {
       }
     }
     save.version = 10;
+  }
+  if (save.version === 10) {
+    const s = save.state;
+    if (s.upgrades && !s.upgrades.equipment) s.upgrades.equipment = { level: 0 };
+    save.version = 11;
   }
   return save;
 }
@@ -4616,6 +4652,7 @@ const SYNERGY_INFO = {
   arcaneInfusion: { name: 'Arcane Infusion', desc: 'Alchemist Lv3 + Mage: Magical enhancement', hint: 'Magic-related' },
   prosperousVillage: { name: 'Prosperous Village', desc: 'All 5 Buildings Lv5+: Village-wide prosperity', hint: 'Economy-related' },
   templeMastery: { name: 'Temple Mastery', desc: 'Temple Lv10 + all blessings Tier 3+: -25% devotion drain', hint: 'Faith-related' },
+  outfittedParty: { name: 'Outfitted Party', desc: 'Equipment Lv3 + Tavern Lv3 + 2 Party: +10% equipment bonuses', hint: 'Tavern-related' },
 };
 
 const POTION_INFO = {
@@ -4646,6 +4683,7 @@ const CLASS_INFO = {
 const UPGRADE_INFO = {
   weapon: { name: 'Weapon', desc: '+dmg per level (scales with Blacksmith)' },
   armor: { name: 'Armor', desc: '+HP per level (scales with Blacksmith)' },
+  equipment: { name: 'Equipment', desc: 'Regen, clear speed & party XP (scales with Tavern)' },
 };
 
 // ============================================================
@@ -5706,6 +5744,20 @@ function EquipmentDetailPanel({ slot, info, level, cost, gold, onUpgrade, state 
     breakdown.push({ label: 'Total HP', value: formatNumber(stats.totalHP), total: true });
   }
 
+  if (slot === 'equipment') {
+    const eb = engine._getEquipmentBonuses();
+    const tavernLv = state.buildings.tavern ? state.buildings.tavern.level : 0;
+    breakdown = [
+      { label: 'HP Regen', value: '+' + eb.regen.toFixed(1) + '/sec' },
+      { label: 'Clear Speed', value: '+' + eb.roomSpeedPct.toFixed(1) + '%' },
+      { label: 'Party XP Bonus', value: '+' + eb.partyXpPct.toFixed(1) + '%' },
+      { label: 'Tavern Scaling', value: 'Lv ' + tavernLv },
+    ];
+    if (state.synergiesDiscovered && state.synergiesDiscovered.outfittedParty) {
+      breakdown.push({ label: 'Outfitted Party', value: '+10% all' });
+    }
+  }
+
   return html`
     <div class="card">
       <div class="upgrade-panel">
@@ -6695,6 +6747,17 @@ function App() {
               info=${UPGRADE_INFO.armor}
               level=${s.upgrades.armor.level}
               cost=${engine.getCost('upgrade', 'armor')}
+              gold=${s.gold}
+              onUpgrade=${handleEquipmentUpgrade}
+              state=${s}
+            />
+
+            <${EquipmentDetailPanel}
+              key="equipment"
+              slot="equipment"
+              info=${UPGRADE_INFO.equipment}
+              level=${s.upgrades.equipment ? s.upgrades.equipment.level : 0}
+              cost=${engine.getCost('upgrade', 'equipment')}
               gold=${s.gold}
               onUpgrade=${handleEquipmentUpgrade}
               state=${s}
