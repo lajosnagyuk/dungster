@@ -1259,6 +1259,14 @@ class SeededRNG {
   }
 }
 
+function toRoman(n) {
+  const vals = [10,9,5,4,1];
+  const syms = ['X','IX','V','IV','I'];
+  let r = '';
+  for (let i = 0; i < vals.length; i++) { while (n >= vals[i]) { r += syms[i]; n -= vals[i]; } }
+  return r;
+}
+
 function formatNumber(n) {
   if (n === undefined || n === null || isNaN(n)) return '0';
   if (!isFinite(n)) return 'Inf';
@@ -1302,6 +1310,48 @@ const CLASS_TIERS = {
     cleric: { hpMult: 1.2, dmgMult: 0.8, regenPerSec: 6, partyRegen: 1, name: 'Bishop' },
     mage: { hpMult: 0.8, dmgMult: 2.0, aoeBonus: 0.15, name: 'Archmage' },
   },
+  4: {
+    warrior: { hpMult: 2.2 * 1.15, dmgMult: 1.0 * 1.15, regenPerSec: 1 * 1.15, name: 'Champion' },
+    rogue: { hpMult: 0.85 * 1.15, dmgMult: 1.2 * 1.15, critBonus: 0.25 * 1.15, name: 'Shadow' },
+    cleric: { hpMult: 1.2 * 1.15, dmgMult: 0.8 * 1.15, regenPerSec: 6 * 1.15, partyRegen: 1 * 1.15, name: 'Bishop' },
+    mage: { hpMult: 0.8 * 1.15, dmgMult: 2.0 * 1.15, aoeBonus: 0.15 * 1.15, name: 'Archmage' },
+  },
+  5: {
+    warrior: { hpMult: 2.2 * 1.30, dmgMult: 1.0 * 1.30, regenPerSec: 1 * 1.30, name: 'Champion' },
+    rogue: { hpMult: 0.85 * 1.30, dmgMult: 1.2 * 1.30, critBonus: 0.25 * 1.30, name: 'Shadow' },
+    cleric: { hpMult: 1.2 * 1.30, dmgMult: 0.8 * 1.30, regenPerSec: 6 * 1.30, partyRegen: 1 * 1.30, name: 'Bishop' },
+    mage: { hpMult: 0.8 * 1.30, dmgMult: 2.0 * 1.30, aoeBonus: 0.15 * 1.30, name: 'Archmage' },
+  },
+  6: {
+    warrior: { hpMult: 2.2 * 1.45, dmgMult: 1.0 * 1.45, regenPerSec: 1 * 1.45, name: 'Warlord' },
+    rogue: { hpMult: 0.85 * 1.45, dmgMult: 1.2 * 1.45, critBonus: 0.25 * 1.45, name: 'Phantom' },
+    cleric: { hpMult: 1.2 * 1.45, dmgMult: 0.8 * 1.45, regenPerSec: 6 * 1.45, partyRegen: 1 * 1.45, name: 'Saint' },
+    mage: { hpMult: 0.8 * 1.45, dmgMult: 2.0 * 1.45, aoeBonus: 0.15 * 1.45, name: 'Spellweaver' },
+  },
+  7: {
+    warrior: { hpMult: 2.2 * 1.60, dmgMult: 1.0 * 1.60, regenPerSec: 1 * 1.60, name: 'Warlord' },
+    rogue: { hpMult: 0.85 * 1.60, dmgMult: 1.2 * 1.60, critBonus: 0.25 * 1.60, name: 'Phantom' },
+    cleric: { hpMult: 1.2 * 1.60, dmgMult: 0.8 * 1.60, regenPerSec: 6 * 1.60, partyRegen: 1 * 1.60, name: 'Saint' },
+    mage: { hpMult: 0.8 * 1.60, dmgMult: 2.0 * 1.60, aoeBonus: 0.15 * 1.60, name: 'Spellweaver' },
+  },
+  8: {
+    warrior: { hpMult: 2.2 * 1.75, dmgMult: 1.0 * 1.75, regenPerSec: 1 * 1.75, name: 'Warlord' },
+    rogue: { hpMult: 0.85 * 1.75, dmgMult: 1.2 * 1.75, critBonus: 0.25 * 1.75, name: 'Phantom' },
+    cleric: { hpMult: 1.2 * 1.75, dmgMult: 0.8 * 1.75, regenPerSec: 6 * 1.75, partyRegen: 1 * 1.75, name: 'Saint' },
+    mage: { hpMult: 0.8 * 1.75, dmgMult: 2.0 * 1.75, aoeBonus: 0.15 * 1.75, name: 'Spellweaver' },
+  },
+  9: {
+    warrior: { hpMult: 2.2 * 1.90, dmgMult: 1.0 * 1.90, regenPerSec: 1 * 1.90, name: 'Paragon' },
+    rogue: { hpMult: 0.85 * 1.90, dmgMult: 1.2 * 1.90, critBonus: 0.25 * 1.90, name: 'Nightblade' },
+    cleric: { hpMult: 1.2 * 1.90, dmgMult: 0.8 * 1.90, regenPerSec: 6 * 1.90, partyRegen: 1 * 1.90, name: 'Archon' },
+    mage: { hpMult: 0.8 * 1.90, dmgMult: 2.0 * 1.90, aoeBonus: 0.15 * 1.90, name: 'Arcane Lord' },
+  },
+  10: {
+    warrior: { hpMult: 2.2 * 2.05, dmgMult: 1.0 * 2.05, regenPerSec: 1 * 2.05, name: 'Paragon' },
+    rogue: { hpMult: 0.85 * 2.05, dmgMult: 1.2 * 2.05, critBonus: 0.25 * 2.05, name: 'Nightblade' },
+    cleric: { hpMult: 1.2 * 2.05, dmgMult: 0.8 * 2.05, regenPerSec: 6 * 2.05, partyRegen: 1 * 2.05, name: 'Archon' },
+    mage: { hpMult: 0.8 * 2.05, dmgMult: 2.0 * 2.05, aoeBonus: 0.15 * 2.05, name: 'Arcane Lord' },
+  },
 };
 
 const SPECIALIZATIONS = {
@@ -1322,6 +1372,81 @@ const SPECIALIZATIONS = {
     b: { name: 'Enchanter', desc: '+15% all party damage', effect: 'partyDmg' },
   },
 };
+
+const TIER_CHOICES = {
+  warrior: {
+    3: {
+      a: { name: 'Iron Wall', desc: '+20% party HP', effect: { partyHPMult: 0.20 } },
+      b: { name: 'Berserker', desc: '+25% damage', effect: { dmgBonus: 0.25 } },
+    },
+    6: {
+      a: { name: 'Bulwark', desc: '+15% party damage reduction', effect: { partyDmgReduce: 0.15 } },
+      b: { name: 'Conqueror', desc: '+20% party damage', effect: { partyDmgMult: 0.20 } },
+    },
+    9: {
+      a: { name: 'Immortal', desc: '+40% HP, +10% regen', effect: { hpBonus: 0.40, regenBonus: 0.10 } },
+      b: { name: 'Destroyer', desc: '+35% damage, +10% crit', effect: { dmgBonus: 0.35, critBonus: 0.10 } },
+    },
+  },
+  rogue: {
+    3: {
+      a: { name: 'Ambusher', desc: '+15% crit chance', effect: { critBonus: 0.15 } },
+      b: { name: 'Swiftblade', desc: '+20% damage', effect: { dmgBonus: 0.20 } },
+    },
+    6: {
+      a: { name: 'Shadowstep', desc: '+10% dodge, +10% crit', effect: { dodgeBonus: 0.10, critBonus: 0.10 } },
+      b: { name: 'Executioner', desc: '+30% damage', effect: { dmgBonus: 0.30 } },
+    },
+    9: {
+      a: { name: 'Death Mark', desc: '+20% party crit, +15% crit', effect: { partyCritMult: 0.20, critBonus: 0.15 } },
+      b: { name: 'Ghost', desc: '+20% dodge, +25% damage', effect: { dodgeBonus: 0.20, dmgBonus: 0.25 } },
+    },
+  },
+  cleric: {
+    3: {
+      a: { name: 'Sanctuary', desc: '+25% party HP', effect: { partyHPMult: 0.25 } },
+      b: { name: 'Smite', desc: '+30% damage, +20% regen', effect: { dmgBonus: 0.30, regenBonus: 0.20 } },
+    },
+    6: {
+      a: { name: 'Blessed Aura', desc: '+20% party regen', effect: { partyRegenMult: 0.20 } },
+      b: { name: 'Holy Hammer', desc: '+25% party damage', effect: { partyDmgMult: 0.25 } },
+    },
+    9: {
+      a: { name: 'Divine Shield', desc: '+30% party HP, +15% regen', effect: { partyHPMult: 0.30, regenBonus: 0.15 } },
+      b: { name: 'Crusader', desc: '+40% damage, +15% party damage', effect: { dmgBonus: 0.40, partyDmgMult: 0.15 } },
+    },
+  },
+  mage: {
+    3: {
+      a: { name: 'Arcane Focus', desc: '+30% damage', effect: { dmgBonus: 0.30 } },
+      b: { name: 'Mana Shield', desc: '+25% HP', effect: { hpBonus: 0.25 } },
+    },
+    6: {
+      a: { name: 'Chain Lightning', desc: '+20% party damage', effect: { partyDmgMult: 0.20 } },
+      b: { name: 'Frost Armor', desc: '+20% party HP, +10% dodge', effect: { partyHPMult: 0.20, dodgeBonus: 0.10 } },
+    },
+    9: {
+      a: { name: 'Meteor Storm', desc: '+40% damage, +15% party damage', effect: { dmgBonus: 0.40, partyDmgMult: 0.15 } },
+      b: { name: 'Time Warp', desc: '+10% room speed, +20% party crit', effect: { roomSpeedBonus: 0.10, partyCritMult: 0.20 } },
+    },
+  },
+};
+
+const PROMOTION_GOLD_COSTS = [0, 100, 250, 500, 1000, 2000, 4000, 8000, 15000, 30000];
+const PROMOTION_GEM_COSTS = [0, 0, 0, 2, 5, 10, 20, 40, 80, 150];
+
+function getTierDisplayName(classType, tier, ascendedRank) {
+  const t = Math.min(tier, 10);
+  const tierData = CLASS_TIERS[t] ? CLASS_TIERS[t][classType] : null;
+  if (!tierData) return classType;
+  let name = tierData.name;
+  // Tiers 4-5 get roman numeral suffix (same name as T3)
+  // Tiers 6-8 use new name with roman numeral
+  // Tiers 9-10 use new name with roman numeral
+  if (tier >= 4) name = tierData.name + ' ' + toRoman(tier);
+  if (ascendedRank > 0) name += ' +' + ascendedRank;
+  return name;
+}
 
 const BLESSING_TIERS = {
   attackBoost:  [{ cost: 10, effect: 1.25 }, { cost: 25, effect: 1.50 }, { cost: 60, effect: 1.80 }, { cost: 150, effect: 2.15 }, { cost: 400, effect: 2.50 }],
@@ -2614,6 +2739,11 @@ class GameEngine {
     let frontHP = 0;
     let backHP = 0;
     let partyDmgMult = 1;
+    let partyHPMult = 0;
+    let partyDmgReduceAcc = 0;
+    let partyRegenMult = 0;
+    let dodgeBonusAcc = 0;
+    let roomSpeedBonusAcc = 0;
     const formation = this.state.formation || { front: [], back: [] };
     for (let i = 0; i < this.state.party.length; i++) {
       const member = this.state.party[i];
@@ -2687,7 +2817,40 @@ class GameEngine {
       if (classCfg.aoeBonus) partyDmgMult *= (1 + classCfg.aoeBonus);
       // tier partyRegen (Bishop)
       if (classCfg.partyRegen) regenPerSec += classCfg.partyRegen * this.state.party.length;
+
+      // tier choice bonuses
+      if (member.tierChoices) {
+        for (const choiceTier of Object.keys(member.tierChoices)) {
+          const ch = member.tierChoices[choiceTier];
+          const classChoices = TIER_CHOICES[member.classType];
+          if (!classChoices || !classChoices[choiceTier] || !classChoices[choiceTier][ch]) continue;
+          const fx = classChoices[choiceTier][ch].effect;
+          if (fx.dmgBonus) totalDmg += c.basePlayerDmg * classCfg.dmgMult * 0.5 * memberDmgMult * fx.dmgBonus;
+          if (fx.hpBonus) totalHP += c.basePlayerHP * classCfg.hpMult * 0.5 * memberHPMult * fx.hpBonus;
+          if (fx.critBonus) totalCritChance += fx.critBonus;
+          if (fx.regenBonus) regenPerSec += (classCfg.regenPerSec || 0) * fx.regenBonus;
+          if (fx.partyHPMult) partyHPMult += fx.partyHPMult;
+          if (fx.partyDmgMult) partyDmgMult *= (1 + fx.partyDmgMult);
+          if (fx.partyDmgReduce) partyDmgReduceAcc += fx.partyDmgReduce;
+          if (fx.partyRegenMult) partyRegenMult += fx.partyRegenMult;
+          if (fx.partyCritMult) totalCritChance += fx.partyCritMult;
+          if (fx.dodgeBonus) dodgeBonusAcc += fx.dodgeBonus;
+          if (fx.roomSpeedBonus) roomSpeedBonusAcc += fx.roomSpeedBonus;
+        }
+      }
+
+      // ascended rank bonus: +2% all stats per rank
+      const ascRank = member.ascendedRank || 0;
+      if (ascRank > 0) {
+        const ascMult = ascRank * 0.02;
+        totalDmg += c.basePlayerDmg * classCfg.dmgMult * 0.5 * memberDmgMult * ascMult;
+        totalHP += c.basePlayerHP * classCfg.hpMult * 0.5 * memberHPMult * ascMult;
+      }
     }
+
+    // apply accumulated tier choice party-wide bonuses
+    if (partyHPMult > 0) totalHP *= (1 + partyHPMult);
+    regenPerSec *= (1 + partyRegenMult);
 
     totalDmg *= partyDmgMult;
 
@@ -2746,7 +2909,7 @@ class GameEngine {
       }
     }
 
-    return { totalHP, totalDmg, totalCritChance, regenPerSec, frontHP, backHP, piety };
+    return { totalHP, totalDmg, totalCritChance, regenPerSec, frontHP, backHP, piety, dodgeBonusAcc, roomSpeedBonusAcc, partyDmgReduceAcc };
   }
 
   _getEnemyStats(floor, isBoss) {
@@ -3027,7 +3190,7 @@ class GameEngine {
     if (this.state.gold < cost) return false;
     this.state.gold -= cost;
     const idx = this.state.party.length;
-    this.state.party.push({ classType, level: 1, xp: 0, tier: 1, specialization: null });
+    this.state.party.push({ classType, level: 1, xp: 0, tier: 1, specialization: null, tierChoices: {}, ascendedRank: 0 });
     this.state.partyRecruitCount++;
     // auto-assign to formation
     if (this.state.formation) {
@@ -3343,13 +3506,80 @@ class GameEngine {
     return true;
   }
 
+  getPromotionCost(currentTier) {
+    if (currentTier >= 10) {
+      // Ascended: costs Star Dust, escalating
+      const ascRank = 0; // caller should pass member for accurate rank
+      return { gold: 0, gems: 0, starDust: 10 + ascRank * 5 };
+    }
+    return {
+      gold: PROMOTION_GOLD_COSTS[currentTier] || 0,
+      gems: PROMOTION_GEM_COSTS[currentTier] || 0,
+      starDust: 0,
+    };
+  }
+
+  getPromotionCostForMember(index) {
+    const member = this.state.party[index];
+    if (!member) return { gold: 0, gems: 0, starDust: 0 };
+    if (member.tier >= 10) {
+      const ascRank = member.ascendedRank || 0;
+      return { gold: 0, gems: 0, starDust: 10 + ascRank * 5 };
+    }
+    return this.getPromotionCost(member.tier);
+  }
+
+  getMaxPromotionTier() {
+    const tavernLevel = this.state.buildings.tavern ? this.state.buildings.tavern.level : 0;
+    if (tavernLevel >= 50) return 11; // 11 means ascended allowed
+    if (tavernLevel >= 30) return 10;
+    if (tavernLevel >= 15) return 6;
+    if (tavernLevel >= 5) return 3;
+    return 1;
+  }
+
   promoteMember(index) {
     const member = this.state.party[index];
     if (!member) return false;
-    const tavernLevel = this.state.buildings.tavern ? this.state.buildings.tavern.level : 0;
-    const maxTier = tavernLevel >= 10 ? 3 : tavernLevel >= 5 ? 2 : 1;
-    if (member.tier >= maxTier) return false;
+    const maxTier = this.getMaxPromotionTier();
+
+    // Ascended promotion (tier >= 10)
+    if (member.tier >= 10 && maxTier >= 11) {
+      const ascRank = member.ascendedRank || 0;
+      const sdCost = 10 + ascRank * 5;
+      if ((this.state.starDust || 0) < sdCost) return false;
+      this.state.starDust -= sdCost;
+      member.ascendedRank = ascRank + 1;
+      return { promoted: true, needsChoice: false, tier: member.tier, ascended: true };
+    }
+
+    if (member.tier >= maxTier || member.tier >= 10) return false;
+
+    const cost = this.getPromotionCost(member.tier);
+    if (this.state.gold < cost.gold) return false;
+    if ((this.state.gems || 0) < cost.gems) return false;
+
+    this.state.gold -= cost.gold;
+    if (cost.gems > 0) this.state.gems -= cost.gems;
+
     member.tier++;
+    if (!member.tierChoices) member.tierChoices = {};
+
+    const needsChoice = (member.tier === 3 || member.tier === 6 || member.tier === 9) &&
+      !member.tierChoices[member.tier];
+
+    return { promoted: true, needsChoice, tier: member.tier };
+  }
+
+  setTierChoice(index, tier, choice) {
+    const member = this.state.party[index];
+    if (!member) return false;
+    if (choice !== 'a' && choice !== 'b') return false;
+    const classChoices = TIER_CHOICES[member.classType];
+    if (!classChoices || !classChoices[tier]) return false;
+    if (!member.tierChoices) member.tierChoices = {};
+    if (member.tierChoices[tier]) return false; // already chosen
+    member.tierChoices[tier] = choice;
     return true;
   }
 
@@ -4140,7 +4370,7 @@ function formatDuration(seconds) {
 // ============================================================
 
 const SAVE_KEY = 'dungster-save';
-const SAVE_VERSION = 9;
+const SAVE_VERSION = 10;
 
 function saveGame(engine) {
   const save = {
@@ -4230,6 +4460,16 @@ function migrateSave(save) {
     const s = save.state;
     if (!s.meditations) s.meditations = { innerPeace: false, divineWrath: false, sacredVigil: false };
     save.version = 9;
+  }
+  if (save.version === 9) {
+    const s = save.state;
+    if (s.party) {
+      for (const m of s.party) {
+        if (!m.tierChoices) m.tierChoices = {};
+        if (m.ascendedRank === undefined) m.ascendedRank = 0;
+      }
+    }
+    save.version = 10;
   }
   return save;
 }
@@ -4830,10 +5070,10 @@ function RelicsPanel({ gems, relics, templeLevel, onPurchase }) {
   `;
 }
 
-function PartyPanel({ gold, party, recruitCost, onRecruit, maxPartySize, tavernLevel, onDismiss, onPromote, onSpecialize }) {
+function PartyPanel({ gold, gems, starDust, party, recruitCost, onRecruit, maxPartySize, tavernLevel, onDismiss, onPromote, onSpecialize, onTierChoice }) {
   const classes = ['warrior', 'rogue', 'cleric', 'mage'];
   const isFull = party.length >= maxPartySize;
-  const maxTier = tavernLevel >= 10 ? 3 : tavernLevel >= 5 ? 2 : 1;
+  const maxTier = engine.getMaxPromotionTier();
 
   return html`
     <div class="card">
@@ -4859,13 +5099,37 @@ function PartyPanel({ gold, party, recruitCost, onRecruit, maxPartySize, tavernL
         <div class="party-roster" style=${{ flexDirection: 'column' }}>
           ${party.map((m, i) => {
             const tier = m.tier || 1;
-            const tierData = CLASS_TIERS[tier] ? CLASS_TIERS[tier][m.classType] : null;
-            const tierName = tierData ? tierData.name : CLASS_INFO[m.classType].name;
+            const ascRank = m.ascendedRank || 0;
+            const tierName = getTierDisplayName(m.classType, tier, ascRank);
             const xpNeeded = engine._xpForLevel(m.level);
             const xpPct = xpNeeded > 0 ? Math.min(100, ((m.xp || 0) / xpNeeded) * 100) : 0;
-            const canPromote = tier < maxTier;
+            const cost = engine.getPromotionCostForMember(i);
+            const canPromote = tier < 10 ? tier < maxTier : (maxTier >= 11);
+            const canAffordPromote = tier >= 10
+              ? (starDust || 0) >= cost.starDust
+              : gold >= cost.gold && (gems || 0) >= cost.gems;
             const canSpec = m.level >= 10 && !m.specialization;
             const specName = m.specialization && SPECIALIZATIONS[m.classType] ? SPECIALIZATIONS[m.classType][m.specialization].name : null;
+            const pendingChoice = (tier === 3 || tier === 6 || tier === 9) &&
+              m.tierChoices && !m.tierChoices[tier] &&
+              TIER_CHOICES[m.classType] && TIER_CHOICES[m.classType][tier];
+            const choiceData = pendingChoice ? TIER_CHOICES[m.classType][tier] : null;
+            // Show chosen tier bonuses
+            const chosenBonuses = [];
+            if (m.tierChoices) {
+              for (const ct of Object.keys(m.tierChoices)) {
+                const ch = m.tierChoices[ct];
+                const cd = TIER_CHOICES[m.classType] && TIER_CHOICES[m.classType][ct] ? TIER_CHOICES[m.classType][ct][ch] : null;
+                if (cd) chosenBonuses.push(cd.name);
+              }
+            }
+            let costLabel = '';
+            if (tier >= 10) {
+              costLabel = formatNumber(cost.starDust) + ' SD';
+            } else {
+              costLabel = formatNumber(cost.gold) + ' gold';
+              if (cost.gems > 0) costLabel += ' + ' + formatNumber(cost.gems) + ' gems';
+            }
             return html`
               <div key=${i} class="party-member">
                 <span class="class-dot ${CLASS_INFO[m.classType].dot}"></span>
@@ -4873,16 +5137,28 @@ function PartyPanel({ gold, party, recruitCost, onRecruit, maxPartySize, tavernL
                   <div>
                     <span class="member-name">${tierName}</span>
                     <span class="member-level"> Lv.${m.level}</span>
-                    ${tier > 1 && html`<span class="member-tier"> T${tier}</span>`}
+                    ${tier > 1 && html`<span class="member-tier"> T${tier >= 10 ? 'X' : toRoman(tier)}</span>`}
                     ${specName && html`<span class="member-spec"> [${specName}]</span>`}
                   </div>
+                  ${chosenBonuses.length > 0 && html`
+                    <div style=${{ fontSize: '0.6rem', color: '#4fc3f7', marginTop: '2px' }}>${chosenBonuses.join(', ')}</div>
+                  `}
                   <div class="xp-bar">
                     <div class="xp-fill" style=${{ width: xpPct + '%' }}></div>
                   </div>
                   <div style=${{ fontSize: '0.65rem', color: '#666' }}>${formatNumber(m.xp || 0)}/${formatNumber(xpNeeded)} XP</div>
                 </div>
                 <div style=${{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
-                  ${canPromote && html`<button class="btn btn-promote" onClick=${() => onPromote(i)}>Promote</button>`}
+                  ${canPromote && html`
+                    <button class="btn btn-promote" disabled=${!canAffordPromote} onClick=${() => onPromote(i)}>
+                      ${tier >= 10 ? 'Ascend' : 'Promote'}
+                      <span style=${{ display: 'block', fontSize: '0.6rem' }}>${costLabel}</span>
+                    </button>
+                  `}
+                  ${choiceData && html`
+                    <button class="btn btn-spec" onClick=${() => onTierChoice(i, tier, 'a')} title=${choiceData.a.desc}>${choiceData.a.name}</button>
+                    <button class="btn btn-spec" onClick=${() => onTierChoice(i, tier, 'b')} title=${choiceData.b.desc}>${choiceData.b.name}</button>
+                  `}
                   ${canSpec && html`
                     <button class="btn btn-spec" onClick=${() => onSpecialize(i, 'a')}>${SPECIALIZATIONS[m.classType].a.name}</button>
                     <button class="btn btn-spec" onClick=${() => onSpecialize(i, 'b')}>${SPECIALIZATIONS[m.classType].b.name}</button>
@@ -5906,8 +6182,7 @@ function App() {
   const handleDismiss = useCallback((index) => {
     const m = engine.state.party[index];
     if (!m) return;
-    const tierData = CLASS_TIERS[m.tier || 1] ? CLASS_TIERS[m.tier || 1][m.classType] : null;
-    const name = tierData ? tierData.name : CLASS_INFO[m.classType].name;
+    const name = getTierDisplayName(m.classType, m.tier || 1, m.ascendedRank || 0);
     if (confirm('Dismiss ' + name + ' Lv.' + m.level + '? This frees a party slot but the member is lost.')) {
       engine.dismissPartyMember(index);
       addToast('achievement', name + ' dismissed');
@@ -5915,12 +6190,16 @@ function App() {
   }, []);
 
   const handlePromote = useCallback((index) => {
-    if (engine.promoteMember(index)) {
+    const result = engine.promoteMember(index);
+    if (result) {
       const m = engine.state.party[index];
-      const tierData = CLASS_TIERS[m.tier] ? CLASS_TIERS[m.tier][m.classType] : null;
-      const name = tierData ? tierData.name : m.classType;
+      const name = getTierDisplayName(m.classType, m.tier, m.ascendedRank || 0);
       soundEngine.play('upgrade');
-      addToast('achievement', 'Promoted to ' + name + '!');
+      if (result.ascended) {
+        addToast('achievement', 'Ascended to ' + name + '!');
+      } else {
+        addToast('achievement', 'Promoted to ' + name + '!');
+      }
     }
   }, []);
 
@@ -5932,6 +6211,20 @@ function App() {
       if (engine.specializeMember(index, choice)) {
         soundEngine.play('milestone');
         addToast('synergy', 'Specialized as ' + specInfo.name + '!');
+      }
+    }
+  }, []);
+
+  const handleTierChoice = useCallback((index, tier, choice) => {
+    const m = engine.state.party[index];
+    if (!m) return;
+    const classChoices = TIER_CHOICES[m.classType];
+    if (!classChoices || !classChoices[tier] || !classChoices[tier][choice]) return;
+    const info = classChoices[tier][choice];
+    if (confirm('Choose ' + info.name + '? (' + info.desc + ') This is permanent.')) {
+      if (engine.setTierChoice(index, tier, choice)) {
+        soundEngine.play('upgrade');
+        addToast('achievement', 'Chose ' + info.name + '!');
       }
     }
   }, []);
@@ -6222,8 +6515,7 @@ function App() {
       }
       if (engine.lastRunResult && engine.lastRunResult.levelUps && engine.lastRunResult.levelUps.length > 0) {
         for (const m of engine.lastRunResult.levelUps) {
-          const tierData = CLASS_TIERS[m.tier || 1] ? CLASS_TIERS[m.tier || 1][m.classType] : null;
-          const name = tierData ? tierData.name : CLASS_INFO[m.classType].name;
+          const name = getTierDisplayName(m.classType, m.tier || 1, m.ascendedRank || 0);
           addToast('milestone', name + ' reached Lv.' + m.level + '!');
         }
         engine.lastRunResult.levelUps = [];
@@ -6450,6 +6742,8 @@ function App() {
             ${tavernUnlocked && html`
               <${PartyPanel}
                 gold=${s.gold}
+                gems=${s.gems}
+                starDust=${s.starDust}
                 party=${s.party}
                 recruitCost=${recruitCost}
                 onRecruit=${handleRecruit}
@@ -6458,6 +6752,7 @@ function App() {
                 onDismiss=${handleDismiss}
                 onPromote=${handlePromote}
                 onSpecialize=${handleSpecialize}
+                onTierChoice=${handleTierChoice}
               />
               ${guildHallUnlocked && html`
                 <${FormationEditor}
