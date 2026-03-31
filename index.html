@@ -5168,7 +5168,7 @@ function WelcomeBackDialog({ rewards, onCollect }) {
   `;
 }
 
-function SettingsPanel({ settings, onToggleSound, onChangeVolume, onChangeSpeed, onExport, onImport }) {
+function SettingsPanel({ settings, onToggleSound, onChangeVolume, onChangeSpeed, onExport, onImport, showConfirm }) {
   const [importText, setImportText] = useState('');
   const [exportText, setExportText] = useState('');
 
@@ -5182,14 +5182,21 @@ function SettingsPanel({ settings, onToggleSound, onChangeVolume, onChangeSpeed,
 
   const handleImport = () => {
     if (!importText.trim()) return;
-    if (!confirm('Import will overwrite your current save. Continue?')) return;
-    const success = onImport(importText.trim());
-    if (success) {
-      setImportText('');
-      addToast('achievement', 'Save imported successfully');
-    } else {
-      addToast('boss', 'Invalid save data');
-    }
+    showConfirm({
+      title: 'Import Save',
+      message: 'Import will overwrite your current save. Continue?',
+      warning: 'Your current progress will be replaced.',
+      confirmLabel: 'Import',
+      onConfirm: () => {
+        const success = onImport(importText.trim());
+        if (success) {
+          setImportText('');
+          addToast('achievement', 'Save imported successfully');
+        } else {
+          addToast('boss', 'Invalid save data');
+        }
+      }
+    });
   };
 
   return html`
@@ -6481,6 +6488,24 @@ function MiniMissionTracker({ guildMissions }) {
   `;
 }
 
+function ConfirmDialog({ title, message, warning, confirmLabel, cancelLabel, onConfirm, onCancel }) {
+  return html`
+    <div class="modal-overlay" onClick=${onCancel}>
+      <div class="modal-content" onClick=${e => e.stopPropagation()}>
+        <div class="modal-title">${title}</div>
+        <div class="modal-section">
+          <div style=${{ fontSize: '0.9rem', color: '#aaa' }}>${message}</div>
+          ${warning && html`<div style=${{ color: '#e74c3c', marginTop: '6px', fontSize: '0.85rem' }}>${warning}</div>`}
+        </div>
+        <div class="modal-actions">
+          <button class="btn btn-modal-cancel" onClick=${onCancel}>${cancelLabel || 'Cancel'}</button>
+          <button class="btn btn-modal-confirm" onClick=${onConfirm}>${confirmLabel || 'Confirm'}</button>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
 function App() {
   const [tick, setTick] = useState(0);
   const [lastSaveTime, setLastSaveTime] = useState(null);
@@ -6517,21 +6542,28 @@ function App() {
   }, []);
 
   const doReset = useCallback(() => {
-    if (confirm('Are you sure you want to reset? All progress will be lost.')) {
-      localStorage.removeItem(SAVE_KEY);
-      engine._initState();
-      engine.rng = new SeededRNG(42);
-      engine.elapsedSeconds = 0;
-      combatLog.length = 0;
-      lastFloor = 1;
-      lastDeaths = 0;
-      lastBossKills = 0;
-      lastKills = 0;
-      setLastSaveTime(null);
-      accumulatorRef.current = 0;
-      lastFrameRef.current = performance.now();
-      saveTimerRef.current = 0;
-    }
+    setConfirmDialog({
+      title: 'Reset Game',
+      message: 'Are you sure you want to reset?',
+      warning: 'All progress will be lost.',
+      confirmLabel: 'Reset',
+      onConfirm: () => {
+        localStorage.removeItem(SAVE_KEY);
+        engine._initState();
+        engine.rng = new SeededRNG(42);
+        engine.elapsedSeconds = 0;
+        combatLog.length = 0;
+        lastFloor = 1;
+        lastDeaths = 0;
+        lastBossKills = 0;
+        lastKills = 0;
+        setLastSaveTime(null);
+        accumulatorRef.current = 0;
+        lastFrameRef.current = performance.now();
+        saveTimerRef.current = 0;
+        setConfirmDialog(null);
+      }
+    });
   }, []);
 
   const handleBuildingUpgrade = useCallback((name) => {
@@ -6586,10 +6618,17 @@ function App() {
     const m = engine.state.party[index];
     if (!m) return;
     const name = getTierDisplayName(m.classType, m.tier || 1, m.ascendedRank || 0);
-    if (confirm('Dismiss ' + name + ' Lv.' + m.level + '? This frees a party slot but the member is lost.')) {
-      engine.dismissPartyMember(index);
-      addToast('achievement', name + ' dismissed');
-    }
+    setConfirmDialog({
+      title: 'Dismiss Member',
+      message: 'Dismiss ' + name + ' Lv.' + m.level + '? This frees a party slot.',
+      warning: 'This member is lost permanently.',
+      confirmLabel: 'Dismiss',
+      onConfirm: () => {
+        engine.dismissPartyMember(index);
+        addToast('achievement', name + ' dismissed');
+        setConfirmDialog(null);
+      }
+    });
   }, []);
 
   const handlePromote = useCallback((index) => {
@@ -6610,12 +6649,19 @@ function App() {
     const m = engine.state.party[index];
     if (!m) return;
     const specInfo = SPECIALIZATIONS[m.classType][choice];
-    if (confirm('Specialize as ' + specInfo.name + '? (' + specInfo.desc + ') This is permanent.')) {
-      if (engine.specializeMember(index, choice)) {
-        soundEngine.play('milestone');
-        addToast('synergy', 'Specialized as ' + specInfo.name + '!');
+    setConfirmDialog({
+      title: 'Specialize as ' + specInfo.name,
+      message: specInfo.desc,
+      warning: 'This choice is permanent and cannot be undone.',
+      confirmLabel: 'Specialize',
+      onConfirm: () => {
+        if (engine.specializeMember(index, choice)) {
+          soundEngine.play('milestone');
+          addToast('synergy', 'Specialized as ' + specInfo.name + '!');
+        }
+        setConfirmDialog(null);
       }
-    }
+    });
   }, []);
 
   const handleTierChoice = useCallback((index, tier, choice) => {
@@ -6624,12 +6670,19 @@ function App() {
     const classChoices = TIER_CHOICES[m.classType];
     if (!classChoices || !classChoices[tier] || !classChoices[tier][choice]) return;
     const info = classChoices[tier][choice];
-    if (confirm('Choose ' + info.name + '? (' + info.desc + ') This is permanent.')) {
-      if (engine.setTierChoice(index, tier, choice)) {
-        soundEngine.play('upgrade');
-        addToast('achievement', 'Chose ' + info.name + '!');
+    setConfirmDialog({
+      title: 'Choose ' + info.name,
+      message: info.desc,
+      warning: 'This choice is permanent and cannot be undone.',
+      confirmLabel: 'Choose',
+      onConfirm: () => {
+        if (engine.setTierChoice(index, tier, choice)) {
+          soundEngine.play('upgrade');
+          addToast('achievement', 'Chose ' + info.name + '!');
+        }
+        setConfirmDialog(null);
       }
-    }
+    });
   }, []);
 
   const handleUsePotion = useCallback((type) => {
@@ -6664,6 +6717,7 @@ function App() {
   }, []);
 
   const [showPrestigeDialog, setShowPrestigeDialog] = useState(false);
+  const [confirmDialog, setConfirmDialog] = useState(null);
 
   const handlePrestige = useCallback(() => {
     const result = engine.triggerPrestige();
@@ -6729,11 +6783,18 @@ function App() {
   }, []);
 
   const handleAbandonMission = useCallback(() => {
-    if (confirm('Abandon current mission? Gold cost is not refunded.')) {
-      if (engine.abandonMission()) {
-        addToast('achievement', 'Mission abandoned');
+    setConfirmDialog({
+      title: 'Abandon Mission',
+      message: 'Abandon the current mission?',
+      warning: 'Gold cost is not refunded.',
+      confirmLabel: 'Abandon',
+      onConfirm: () => {
+        if (engine.abandonMission()) {
+          addToast('achievement', 'Mission abandoned');
+        }
+        setConfirmDialog(null);
       }
-    }
+    });
   }, []);
 
   const handleRefreshMissions = useCallback(() => {
@@ -7002,6 +7063,16 @@ function App() {
         state=${s}
         onConfirm=${handlePrestige}
         onCancel=${() => setShowPrestigeDialog(false)}
+      />
+    `}
+    ${confirmDialog && html`
+      <${ConfirmDialog}
+        title=${confirmDialog.title}
+        message=${confirmDialog.message}
+        warning=${confirmDialog.warning}
+        confirmLabel=${confirmDialog.confirmLabel}
+        onConfirm=${confirmDialog.onConfirm}
+        onCancel=${() => setConfirmDialog(null)}
       />
     `}
     <${Header}
@@ -7285,6 +7356,7 @@ function App() {
               onChangeSpeed=${handleChangeSpeed}
               onExport=${handleExport}
               onImport=${handleImport}
+              showConfirm=${(opts) => setConfirmDialog({ ...opts, onConfirm: () => { opts.onConfirm(); setConfirmDialog(null); } })}
             />
           `}
         </div>
