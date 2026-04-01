@@ -3812,7 +3812,7 @@ class GameEngine {
   getMaxPotions() {
     const alchLevel = this.state.buildings.alchemist ? this.state.buildings.alchemist.level : 0;
     let max = 10;
-    max += Math.floor(alchLevel / 3);
+    max += Math.floor(Math.sqrt(alchLevel));
     if ((this.state.guildRank || 0) >= 2) max += 2;
     return max;
   }
@@ -4568,10 +4568,12 @@ class GameEngine {
 
     // potion auto-brew
     if (this.state.buildings.alchemist && this.state.buildings.alchemist.unlocked && this.state.buildings.alchemist.level > 0) {
-      const brewInterval = 60 / (1 + this.state.buildings.alchemist.level * 0.1);
+      const brewInterval = Math.max(15, 60 / (1 + Math.sqrt(this.state.buildings.alchemist.level) * 0.15));
       this.state.potions.brewTimer += deltaSeconds;
-      if (this.state.potions.brewTimer >= brewInterval) {
+      let brewCount = 0;
+      while (this.state.potions.brewTimer >= brewInterval && brewCount < 5) {
         this.state.potions.brewTimer -= brewInterval;
+        brewCount++;
         const types = ['hp', 'damage', 'speed', 'contentment'];
         const maxPotions = this.getMaxPotions();
         const available = types.filter(t => this.state.potions[t] < maxPotions);
