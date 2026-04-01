@@ -53,7 +53,6 @@ module.exports = {
   prestige: {
     unlockFloor: 50,
     starDustBase: 1.5,
-    dailyDiminishing: 0.8,
   },
 
   dungeon: {

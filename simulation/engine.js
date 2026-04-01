@@ -51,7 +51,6 @@ class GameEngine {
       starDust: 0,
       totalStarDust: 0,
       prestigeCount: 0,
-      prestigeTimestamps: [],
 
       buildings: {},
       upgrades: {
@@ -336,29 +335,21 @@ class GameEngine {
     const maxFloor = this.state.dungeon.maxFloor;
     const starDust = Math.pow(Math.floor(maxFloor / 10), this.config.prestige.starDustBase);
 
-    // apply daily diminishing
-    const now = this.elapsedSeconds;
-    const recentPrestiges = this.state.prestigeTimestamps.filter(t => now - t < 86400);
-    const diminished = starDust * Math.pow(this.config.prestige.dailyDiminishing, recentPrestiges.length);
-
-    this.state.starDust += diminished;
-    this.state.totalStarDust += diminished;
+    this.state.starDust += starDust;
+    this.state.totalStarDust += starDust;
     this.state.prestigeCount++;
-    this.state.prestigeTimestamps.push(now);
 
     // reset progress but keep permanent bonuses
     const keepStarDust = this.state.starDust;
     const keepTotalStarDust = this.state.totalStarDust;
     const keepPrestigeCount = this.state.prestigeCount;
-    const keepTimestamps = this.state.prestigeTimestamps;
 
     this._initState();
     this.state.starDust = keepStarDust;
     this.state.totalStarDust = keepTotalStarDust;
     this.state.prestigeCount = keepPrestigeCount;
-    this.state.prestigeTimestamps = keepTimestamps;
 
-    return { starDustGained: diminished };
+    return { starDustGained: starDust };
   }
 
   _checkMilestones() {

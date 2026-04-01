@@ -745,11 +745,6 @@
     color: #9b59b6;
     margin-top: 4px;
   }
-  .prestige-efficiency {
-    font-size: 0.75rem;
-    color: #888;
-  }
-
   /* Modal overlay */
   .modal-overlay {
     position: fixed;
@@ -2735,7 +2730,6 @@ class GameEngine {
       starDust: 0,
       totalStarDust: 0,
       prestigeCount: 0,
-      prestigeTimestamps: [],
 
       buildings: {},
       upgrades: {
@@ -3904,12 +3898,9 @@ class GameEngine {
     const baseSD = Math.pow(Math.floor(maxFloor / 10), this.config.prestige.starDustBase);
     const magnetBonus = 1 + (this.state.permanentUpgrades.starDustMagnet || 0) * 0.1;
     const grandmasterBonus = (this.state.guildRank || 0) >= 5 ? 1.25 : 1.0;
-    const now = this.elapsedSeconds;
-    const recentPrestiges = this.state.prestigeTimestamps.filter(t => now - t < 86400);
-    const efficiency = Math.pow(this.config.prestige.dailyDiminishing, recentPrestiges.length);
     const soulHarvestBonus = (this.state.devotions && this.state.devotions.soulHarvest) ? 1.10 : 1.0;
-    const gain = baseSD * efficiency * magnetBonus * grandmasterBonus * soulHarvestBonus;
-    return { gain, efficiency, recentCount: recentPrestiges.length, baseSD };
+    const gain = baseSD * magnetBonus * grandmasterBonus * soulHarvestBonus;
+    return { gain, baseSD };
   }
 
   triggerPrestige() {
@@ -3917,18 +3908,15 @@ class GameEngine {
     const maxFloor = this.state.dungeon.maxFloor;
     const starDust = Math.pow(Math.floor(maxFloor / 10), this.config.prestige.starDustBase);
 
-    // apply daily diminishing, magnet bonus, and grandmaster perk
+    // apply magnet bonus, grandmaster perk, and soul harvest
     const magnetBonus = 1 + (this.state.permanentUpgrades.starDustMagnet || 0) * 0.1;
     const grandmasterBonus = (this.state.guildRank || 0) >= 5 ? 1.25 : 1.0;
-    const now = this.elapsedSeconds;
-    const recentPrestiges = this.state.prestigeTimestamps.filter(t => now - t < 86400);
     const soulHarvestBonus = (this.state.devotions && this.state.devotions.soulHarvest) ? 1.10 : 1.0;
-    const diminished = starDust * Math.pow(this.config.prestige.dailyDiminishing, recentPrestiges.length) * magnetBonus * grandmasterBonus * soulHarvestBonus;
+    const gain = starDust * magnetBonus * grandmasterBonus * soulHarvestBonus;
 
-    this.state.starDust += diminished;
-    this.state.totalStarDust += diminished;
+    this.state.starDust += gain;
+    this.state.totalStarDust += gain;
     this.state.prestigeCount++;
-    this.state.prestigeTimestamps.push(now);
 
     // track best floor
     if (maxFloor > (this.state.bestMaxFloor || 0)) {
@@ -3946,7 +3934,6 @@ class GameEngine {
     const keepStarDust = this.state.starDust;
     const keepTotalStarDust = this.state.totalStarDust;
     const keepPrestigeCount = this.state.prestigeCount;
-    const keepTimestamps = this.state.prestigeTimestamps;
     const keepPermanentUpgrades = JSON.parse(JSON.stringify(this.state.permanentUpgrades));
     const keepBestMaxFloor = this.state.bestMaxFloor;
     const keepRunTimings = this.state.runTimings.slice();
@@ -3964,7 +3951,6 @@ class GameEngine {
     this.state.starDust = keepStarDust;
     this.state.totalStarDust = keepTotalStarDust;
     this.state.prestigeCount = keepPrestigeCount;
-    this.state.prestigeTimestamps = keepTimestamps;
     this.state.permanentUpgrades = keepPermanentUpgrades;
     this.state.bestMaxFloor = keepBestMaxFloor;
     this.state.runTimings = keepRunTimings;
@@ -3997,7 +3983,7 @@ class GameEngine {
       this.state.partyRecruitCount = kept.length;
     }
 
-    return { starDustGained: diminished };
+    return { starDustGained: gain };
   }
 
   purchasePermanentUpgrade(type) {
@@ -4923,7 +4909,6 @@ const CONFIG = {
   prestige: {
     unlockFloor: 50,
     starDustBase: 1.5,
-    dailyDiminishing: 0.8,
   },
 
   dungeon: {
@@ -6245,9 +6230,6 @@ function PrestigePanel({ state, onAscend }) {
         </button>
         <div>
           <div class="prestige-preview">+${formatNumber(preview.gain)} Star Dust</div>
-          <div class="prestige-efficiency">
-            Prestige #${preview.recentCount + 1} today -- ${(preview.efficiency * 100).toFixed(0)}% efficiency
-          </div>
         </div>
       </div>
     </div>
@@ -6268,9 +6250,6 @@ function PrestigeDialog({ state, onConfirm, onCancel }) {
         <div class="modal-section">
           <div style=${{ textAlign: 'center', fontSize: '1.2rem', color: '#9b59b6', marginBottom: '8px' }}>
             +${formatNumber(preview.gain)} Star Dust
-          </div>
-          <div class="prestige-efficiency" style=${{ textAlign: 'center' }}>
-            Prestige #${preview.recentCount + 1} today -- ${(preview.efficiency * 100).toFixed(0)}% efficiency
           </div>
         </div>
 
