@@ -1584,6 +1584,8 @@ const DEVOTION_INFO = {
   holyFortitude: { name: 'Holy Fortitude', desc: '+15% HP', drain: 0.5 },
   divineHaste: { name: 'Divine Haste', desc: '-8% room clear time', drain: 0.3 },
   sacredWealth: { name: 'Sacred Wealth', desc: '+20% gem chance from bosses', drain: 0.8 },
+  radiantShield: { name: 'Radiant Shield', desc: 'Block 5% of enemy damage', drain: 0.6, reqNewDevotions: 1 },
+  soulHarvest: { name: 'Soul Harvest', desc: '+10% Star Dust on prestige', drain: 1.2, reqNewDevotions: 2 },
 };
 
 const MEDITATION_INFO = {
@@ -2770,6 +2772,8 @@ class GameEngine {
         holyFortitude: false,
         divineHaste: false,
         sacredWealth: false,
+        radiantShield: false,
+        soulHarvest: false,
       },
 
       meditations: {
@@ -2833,6 +2837,10 @@ class GameEngine {
         buildingMemory: 0,
         partyLoyalty: 0,
         starDustMagnet: 0,
+        blessingMastery: 0,
+        potionBandolier: 0,
+        devotionEfficiency: 0,
+        newDevotions: 0,
       },
 
       runTimings: [],
@@ -3245,7 +3253,8 @@ class GameEngine {
       const rawDmg = cs.enemyDmg * variance;
       // soft cap: cap = maxHP * 0.6
       const cap = cs.playerMaxHP * 0.6;
-      const effectiveDmg = Math.min(rawDmg, cap) + Math.max(0, rawDmg - cap) * 0.2;
+      let effectiveDmg = Math.min(rawDmg, cap) + Math.max(0, rawDmg - cap) * 0.2;
+      if (this.state.devotions && this.state.devotions.radiantShield) effectiveDmg *= 0.95;
       cs.playerHP -= effectiveDmg;
       events.push({ type: 'enemyAttack', dmg: effectiveDmg, dodged: false });
     } else {
@@ -3761,7 +3770,8 @@ class GameEngine {
     if (!tiers) return false;
     const currentTier = this.state.blessings[type] || 0;
     const divineCharm = this.state.relics && this.state.relics.divineCharm ? this.state.relics.divineCharm : 0;
-    const maxTier = tiers.length + divineCharm;
+    const blessingMastery = this.state.permanentUpgrades.blessingMastery || 0;
+    const maxTier = tiers.length + divineCharm + blessingMastery;
     if (currentTier >= maxTier) return false;
     const tierIndex = Math.min(currentTier, tiers.length - 1);
     const tierInfo = tiers[tierIndex];
@@ -3779,6 +3789,8 @@ class GameEngine {
     if (!this.state.devotions) return false;
     const guildHallLevel = this.state.buildings.guildHall ? this.state.buildings.guildHall.level : 0;
     if (guildHallLevel < 3 && !this.state.devotions[type]) return false;
+    const devInfo = DEVOTION_INFO[type];
+    if (devInfo && devInfo.reqNewDevotions && (this.state.permanentUpgrades.newDevotions || 0) < devInfo.reqNewDevotions) return false;
     this.state.devotions[type] = !this.state.devotions[type];
     return true;
   }
@@ -3822,8 +3834,16 @@ class GameEngine {
     if (tier <= 0) return 1.0;
     const tiers = BLESSING_TIERS[type] || null;
     if (!tiers) return 1.0;
-    const clampedIndex = Math.min(tier - 1, tiers.length - 1);
-    let effect = tiers[clampedIndex].effect;
+    let effect;
+    if (tier <= tiers.length) {
+      effect = tiers[tier - 1].effect;
+    } else {
+      const lastEffect = tiers[tiers.length - 1].effect;
+      const prevEffect = tiers.length >= 2 ? tiers[tiers.length - 2].effect : 1.0;
+      const stepRatio = lastEffect > prevEffect ? (lastEffect - 1) / (prevEffect - 1 || 1) : 1.1;
+      const extraTiers = tier - tiers.length;
+      effect = lastEffect + (lastEffect - 1) * (Math.pow(stepRatio, extraTiers) - 1);
+    }
     // Sacred Tome relic: +10% blessing effects per level
     if (this.state.relics && this.state.relics.sacredTome > 0) {
       effect = 1 + (effect - 1) * (1 + this.state.relics.sacredTome * 0.1);
@@ -3867,6 +3887,7 @@ class GameEngine {
     let max = 10;
     max += Math.floor(Math.sqrt(alchLevel));
     if ((this.state.guildRank || 0) >= 2) max += 2;
+    max += (this.state.permanentUpgrades.potionBandolier || 0);
     return max;
   }
 
@@ -3886,7 +3907,8 @@ class GameEngine {
     const now = this.elapsedSeconds;
     const recentPrestiges = this.state.prestigeTimestamps.filter(t => now - t < 86400);
     const efficiency = Math.pow(this.config.prestige.dailyDiminishing, recentPrestiges.length);
-    const gain = baseSD * efficiency * magnetBonus * grandmasterBonus;
+    const soulHarvestBonus = (this.state.devotions && this.state.devotions.soulHarvest) ? 1.10 : 1.0;
+    const gain = baseSD * efficiency * magnetBonus * grandmasterBonus * soulHarvestBonus;
     return { gain, efficiency, recentCount: recentPrestiges.length, baseSD };
   }
 
@@ -3900,7 +3922,8 @@ class GameEngine {
     const grandmasterBonus = (this.state.guildRank || 0) >= 5 ? 1.25 : 1.0;
     const now = this.elapsedSeconds;
     const recentPrestiges = this.state.prestigeTimestamps.filter(t => now - t < 86400);
-    const diminished = starDust * Math.pow(this.config.prestige.dailyDiminishing, recentPrestiges.length) * magnetBonus * grandmasterBonus;
+    const soulHarvestBonus = (this.state.devotions && this.state.devotions.soulHarvest) ? 1.10 : 1.0;
+    const diminished = starDust * Math.pow(this.config.prestige.dailyDiminishing, recentPrestiges.length) * magnetBonus * grandmasterBonus * soulHarvestBonus;
 
     this.state.starDust += diminished;
     this.state.totalStarDust += diminished;
@@ -3978,12 +4001,12 @@ class GameEngine {
   }
 
   purchasePermanentUpgrade(type) {
-    const costs = { startingGold: 5, startingSpeed: 8, buildingMemory: 15, partyLoyalty: 20, starDustMagnet: 10 };
-    const maxLevels = { startingGold: 5, startingSpeed: 5, buildingMemory: 3, partyLoyalty: 2, starDustMagnet: 5 };
-    const cost = costs[type];
-    if (!cost) return false;
+    const info = PERM_UPGRADE_INFO[type];
+    if (!info) return false;
+    const level = this.state.permanentUpgrades[type] || 0;
+    if (level >= info.maxLevel) return false;
+    const cost = info.getCost(level);
     if (this.state.starDust < cost) return false;
-    if ((this.state.permanentUpgrades[type] || 0) >= maxLevels[type]) return false;
     this.state.starDust -= cost;
     this.state.permanentUpgrades[type]++;
     return true;
@@ -4552,7 +4575,8 @@ class GameEngine {
     const prayerBeadsReduction = this.state.relics && this.state.relics.prayerBeads ? 1 - this.state.relics.prayerBeads * 0.15 : 1;
     // Temple Mastery synergy: -25% drain
     const masteryReduction = (this.state.synergiesDiscovered && this.state.synergiesDiscovered.templeMastery) ? 0.75 : 1;
-    const drainMult = prayerBeadsReduction * masteryReduction;
+    const efficiencyReduction = Math.max(0.1, 1 - (this.state.permanentUpgrades.devotionEfficiency || 0) * 0.01);
+    const drainMult = prayerBeadsReduction * masteryReduction * efficiencyReduction;
     // Drain = base + percentage of faith pool, so it always stays meaningful
     // base drain keeps low-faith pressure; % drain scales with wealth
     const partyScale = 1 + this.state.party.length * 0.15;
@@ -5047,7 +5071,7 @@ function formatDuration(seconds) {
 // ============================================================
 
 const SAVE_KEY = 'dungster-save';
-const SAVE_VERSION = 16;
+const SAVE_VERSION = 17;
 
 function saveGame(engine) {
   const save = {
@@ -5196,6 +5220,17 @@ function migrateSave(save) {
       if (save.state.dungeon.persistentMaxHP === undefined) save.state.dungeon.persistentMaxHP = 0;
     }
     save.version = 16;
+  }
+  if (save.version === 16) {
+    const s = save.state;
+    const pu = s.permanentUpgrades;
+    if (pu.blessingMastery === undefined) pu.blessingMastery = 0;
+    if (pu.potionBandolier === undefined) pu.potionBandolier = 0;
+    if (pu.devotionEfficiency === undefined) pu.devotionEfficiency = 0;
+    if (pu.newDevotions === undefined) pu.newDevotions = 0;
+    if (s.devotions && s.devotions.radiantShield === undefined) s.devotions.radiantShield = false;
+    if (s.devotions && s.devotions.soulHarvest === undefined) s.devotions.soulHarvest = false;
+    save.version = 17;
   }
   return save;
 }
@@ -6185,11 +6220,15 @@ function PotionPanel({ potions, potionEffects, alchemistLevel, maxPotions, onUse
 }
 
 const PERM_UPGRADE_INFO = {
-  startingGold: { name: 'Starting Gold', desc: 'Start each run with bonus gold', maxLevel: 5, cost: 5 },
-  startingSpeed: { name: 'Starting Speed', desc: '+10% room clear speed per level', maxLevel: 5, cost: 8 },
-  buildingMemory: { name: 'Building Memory', desc: 'Retain building levels after prestige', maxLevel: 3, cost: 15 },
-  partyLoyalty: { name: 'Party Loyalty', desc: 'Retain party members after prestige', maxLevel: 2, cost: 20 },
-  starDustMagnet: { name: 'Star Dust Magnet', desc: '+10% Star Dust gain per level', maxLevel: 5, cost: 10 },
+  startingGold: { name: 'Starting Gold', desc: 'Start each run with bonus gold', maxLevel: 20, baseCost: 5, growthRate: 1.5, getCost: function(lv) { return Math.floor(this.baseCost * Math.pow(this.growthRate, lv)); } },
+  startingSpeed: { name: 'Starting Speed', desc: '+10% room clear speed per level', maxLevel: 15, baseCost: 8, growthRate: 1.5, getCost: function(lv) { return Math.floor(this.baseCost * Math.pow(this.growthRate, lv)); } },
+  buildingMemory: { name: 'Building Memory', desc: 'Retain building levels after prestige', maxLevel: 10, baseCost: 15, growthRate: 1.6, getCost: function(lv) { return Math.floor(this.baseCost * Math.pow(this.growthRate, lv)); } },
+  partyLoyalty: { name: 'Party Loyalty', desc: 'Retain party members after prestige', maxLevel: 5, baseCost: 20, growthRate: 1.5, getCost: function(lv) { return Math.floor(this.baseCost * Math.pow(this.growthRate, lv)); } },
+  starDustMagnet: { name: 'Star Dust Magnet', desc: '+10% Star Dust gain per level', maxLevel: 15, baseCost: 10, growthRate: 1.5, getCost: function(lv) { return Math.floor(this.baseCost * Math.pow(this.growthRate, lv)); } },
+  blessingMastery: { name: 'Blessing Mastery', desc: '+1 max blessing tier per level', maxLevel: 20, baseCost: 12, growthRate: 1.8, getCost: function(lv) { return Math.floor(this.baseCost * Math.pow(this.growthRate, lv)); } },
+  potionBandolier: { name: 'Potion Bandolier', desc: '+1 potion slot per level', maxLevel: 10, baseCost: 8, growthRate: 1.6, getCost: function(lv) { return Math.floor(this.baseCost * Math.pow(this.growthRate, lv)); } },
+  devotionEfficiency: { name: 'Devotion Efficiency', desc: '-1% faith drain per level', maxLevel: 30, baseCost: 6, growthRate: 1.4, getCost: function(lv) { return Math.floor(this.baseCost * Math.pow(this.growthRate, lv)); } },
+  newDevotions: { name: 'Unlock Devotions', desc: 'Unlock new devotions (Radiant Shield, Soul Harvest)', maxLevel: 2, baseCost: 25, growthRate: 3.2, getCost: function(lv) { return Math.floor(this.baseCost * Math.pow(this.growthRate, lv)); } },
 };
 
 function PrestigePanel({ state, onAscend }) {
@@ -6280,6 +6319,7 @@ function StarDustShop({ state, onPurchase }) {
           const info = PERM_UPGRADE_INFO[type];
           const level = state.permanentUpgrades[type] || 0;
           const maxed = level >= info.maxLevel;
+          const cost = info.getCost(level);
           return html`
             <div key=${type} class="shop-item">
               <div class="shop-item-name">${info.name}</div>
@@ -6290,10 +6330,10 @@ function StarDustShop({ state, onPurchase }) {
                     <div class="shop-item-level">Level ${level}/${info.maxLevel}</div>
                     <button
                       class="btn btn-shop"
-                      disabled=${state.starDust < info.cost}
+                      disabled=${state.starDust < cost}
                       onClick=${() => onPurchase(type)}
                     >
-                      Buy (${info.cost} SD)
+                      Buy (${formatNumber(cost)} SD)
                     </button>
                   `
               }
