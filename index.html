@@ -297,7 +297,9 @@
     align-items: center;
     gap: 8px;
     font-size: 0.8rem;
+    cursor: pointer;
   }
+  .town-mission-banner:hover { border-color: #ffa726; }
   .town-mission-label { color: #888; text-transform: uppercase; font-size: 0.65rem; letter-spacing: 1px; }
   .town-mission-name { color: #ffa726; font-weight: bold; }
   .town-mission-progress { color: #4fc3f7; margin-left: auto; }
@@ -1283,6 +1285,9 @@
     margin-top: 4px;
   }
   .btn-mission-abandon:hover:not(:disabled) { background: #b71c1c; }
+  .quest-tier-badge { display: inline-block; padding: 1px 6px; border-radius: 3px; font-size: 0.65rem; font-weight: bold; text-transform: uppercase; color: #fff; margin-right: 6px; }
+  .quest-category { font-size: 0.65rem; color: #666; text-transform: uppercase; letter-spacing: 0.5px; }
+  .quest-streak { font-size: 0.75rem; color: #ffa726; font-weight: bold; }
 
   /* Forge */
   .forge-grid {
@@ -1661,19 +1666,39 @@ const SKILL_CONFIG = {
 };
 
 // ============================================================
-// GUILD MISSIONS
+// QUEST POOL
 // ============================================================
 
-const GUILD_MISSIONS = [
-  { id: 'clearRooms', name: 'Dungeon Sweep', desc: 'Clear {target} rooms', type: 'rooms', target: 50, reward: { gems: 2, faith: 20 }, goldCost: 500 },
-  { id: 'bossKills', name: 'Boss Hunter', desc: 'Defeat {target} bosses', type: 'bossKills', target: 5, reward: { gems: 3, essence: 15 }, goldCost: 800 },
-  { id: 'goldTithe', name: 'Gold Tithe', desc: 'Convert {target} gold to faith', type: 'goldConverted', target: 2000, reward: { gems: 2, faith: 50 }, goldCost: 300 },
-  { id: 'reachFloor', name: 'Floor Expedition', desc: 'Reach floor {target}', type: 'floorReached', target: 20, reward: { gems: 4, essence: 25 }, goldCost: 1000 },
-  { id: 'levelMember', name: 'Training Regimen', desc: 'Gain {target} party levels', type: 'partyLevels', target: 10, reward: { gems: 2, faith: 30 }, goldCost: 600 },
-  { id: 'convertFaith', name: 'Pious Offering', desc: 'Accumulate {target} faith', type: 'faithGained', target: 100, reward: { gems: 3, essence: 20 }, goldCost: 700 },
-  { id: 'findItems', name: 'Treasure Hunt', desc: 'Find {target} items', type: 'itemsFound', target: 5, reward: { gems: 2, faith: 25, essence: 10 }, goldCost: 500 },
-  { id: 'grandQuest', name: 'Grand Quest', desc: 'Clear {target} rooms and defeat {bossTarget} bosses', type: 'grand', target: 100, bossTarget: 10, reward: { gems: 8, faith: 80, essence: 40 }, goldCost: 2000 },
+const QUEST_POOL = [
+  // === COMBAT ===
+  { id: 'roomSprint', name: 'Room Sprint', category: 'combat', tier: 'quick', desc: 'Clear {target} rooms', type: 'rooms', baseTarget: 15, scaleKey: 'floor', scaleFn: 'linear', baseReward: { gold: 200 }, rewardScale: ['gold', 'essence'] },
+  { id: 'roomMarathon', name: 'Dungeon Marathon', category: 'combat', tier: 'standard', desc: 'Clear {target} rooms', type: 'rooms', baseTarget: 60, scaleKey: 'floor', scaleFn: 'linear', baseReward: { gems: 2, essence: 15 }, rewardScale: ['gems', 'essence'] },
+  { id: 'bossHunt', name: 'Boss Bounty', category: 'combat', tier: 'standard', desc: 'Defeat {target} bosses', type: 'bossKills', baseTarget: 3, scaleKey: 'floor', scaleFn: 'sqrt', baseReward: { gems: 3, essence: 20 }, rewardScale: ['gems', 'essence'] },
+  { id: 'bossBlitz', name: 'Boss Blitz', category: 'combat', tier: 'epic', desc: 'Defeat {target} bosses', type: 'bossKills', baseTarget: 8, scaleKey: 'floor', scaleFn: 'sqrt', baseReward: { gems: 5, starDust: 1 }, rewardScale: ['gems', 'starDust'] },
+  { id: 'floorPush', name: 'Floor Push', category: 'combat', tier: 'standard', desc: 'Reach floor {target}', type: 'floorReached', baseTarget: 0, scaleKey: 'maxFloor', scaleFn: 'push', baseReward: { gems: 3, gold: 500 }, rewardScale: ['gems', 'gold'] },
+  { id: 'floorConquest', name: 'Floor Conquest', category: 'combat', tier: 'epic', desc: 'Reach floor {target}', type: 'floorReached', baseTarget: 0, scaleKey: 'maxFloor', scaleFn: 'bigPush', baseReward: { gems: 6, starDust: 2 }, rewardScale: ['gems', 'starDust'] },
+  { id: 'noWipe', name: 'Unstoppable', category: 'combat', tier: 'standard', desc: 'Clear {target} rooms without wiping', type: 'roomsNoWipe', baseTarget: 20, scaleKey: 'floor', scaleFn: 'linear', baseReward: { gems: 4, essence: 25 }, rewardScale: ['gems', 'essence'] },
+  { id: 'skillStriker', name: 'Skill Striker', category: 'combat', tier: 'quick', desc: 'Use {target} skills', type: 'skillsUsed', baseTarget: 10, scaleKey: 'none', scaleFn: 'flat', baseReward: { gold: 300, faith: 15 }, rewardScale: ['gold', 'faith'] },
+  // === ECONOMY ===
+  { id: 'goldRush', name: 'Gold Rush', category: 'economy', tier: 'quick', desc: 'Earn {target} gold', type: 'goldEarned', baseTarget: 500, scaleKey: 'goldPerRoom', scaleFn: 'income', baseReward: { gems: 1, faith: 20 }, rewardScale: ['gems', 'faith'] },
+  { id: 'titheMaster', name: 'Tithe Master', category: 'economy', tier: 'quick', desc: 'Convert gold to gain {target} faith', type: 'faithGained', baseTarget: 30, scaleKey: 'templeLevel', scaleFn: 'building', baseReward: { gems: 2, essence: 10 }, rewardScale: ['gems', 'essence'] },
+  { id: 'potionBrewer', name: 'Potion Brewer', category: 'economy', tier: 'quick', desc: 'Brew {target} potions', type: 'potionsBrewed', baseTarget: 3, scaleKey: 'none', scaleFn: 'flat', baseReward: { gold: 400, faith: 10 }, rewardScale: ['gold', 'faith'] },
+  { id: 'treasureSeeker', name: 'Treasure Seeker', category: 'economy', tier: 'standard', desc: 'Find {target} items', type: 'itemsFound', baseTarget: 3, scaleKey: 'magicFind', scaleFn: 'sqrt', baseReward: { gems: 2, essence: 20 }, rewardScale: ['gems', 'essence'] },
+  { id: 'upgradeSpree', name: 'Upgrade Spree', category: 'economy', tier: 'quick', desc: 'Purchase {target} building upgrades', type: 'buildingUpgrades', baseTarget: 5, scaleKey: 'none', scaleFn: 'flat', baseReward: { gold: 300, gems: 1 }, rewardScale: ['gold', 'gems'] },
+  { id: 'essenceHarvest', name: 'Essence Harvest', category: 'economy', tier: 'standard', desc: 'Collect {target} essence from duplicates', type: 'essenceGained', baseTarget: 15, scaleKey: 'floor', scaleFn: 'sqrt', baseReward: { gems: 3, faith: 25 }, rewardScale: ['gems', 'faith'] },
+  // === GROWTH ===
+  { id: 'trainRookie', name: 'Train Rookie', category: 'growth', tier: 'quick', desc: 'Gain {target} party levels', type: 'partyLevels', baseTarget: 3, scaleKey: 'none', scaleFn: 'flat', baseReward: { gold: 300, essence: 10 }, rewardScale: ['gold', 'essence'] },
+  { id: 'veteranTraining', name: 'Veteran Training', category: 'growth', tier: 'standard', desc: 'Gain {target} party levels', type: 'partyLevels', baseTarget: 8, scaleKey: 'none', scaleFn: 'flat', baseReward: { gems: 3, essence: 20 }, rewardScale: ['gems', 'essence'] },
+  { id: 'blessingSeeker', name: 'Blessing Seeker', category: 'growth', tier: 'quick', desc: 'Upgrade a blessing', type: 'blessingUpgraded', baseTarget: 1, scaleKey: 'none', scaleFn: 'flat', baseReward: { gems: 2, gold: 200 }, rewardScale: ['gems', 'gold'] },
+  { id: 'recruitDrive', name: 'Recruit Drive', category: 'growth', tier: 'quick', desc: 'Recruit {target} party members', type: 'recruited', baseTarget: 1, scaleKey: 'none', scaleFn: 'flat', baseReward: { gold: 500, faith: 15 }, rewardScale: ['gold', 'faith'] },
+  // === CHALLENGE ===
+  { id: 'warpath', name: 'Warpath', category: 'challenge', tier: 'epic', desc: 'Clear {target} rooms AND defeat {bossTarget} bosses', type: 'grand', baseTarget: 80, bossBase: 6, scaleKey: 'floor', scaleFn: 'linear', baseReward: { gems: 6, starDust: 2, essence: 30 }, rewardScale: ['gems', 'starDust', 'essence'] },
+  { id: 'holyWarrior', name: 'Holy Warrior', category: 'challenge', tier: 'epic', desc: 'Defeat {bossTarget} bosses AND gain {faithTarget} faith', type: 'holyWarrior', bossBase: 4, faithBase: 50, scaleKey: 'mixed', scaleFn: 'mixed', baseReward: { gems: 5, starDust: 1, faith: 60 }, rewardScale: ['gems', 'starDust', 'faith'] },
+  { id: 'completionist', name: 'Completionist', category: 'challenge', tier: 'epic', desc: 'Clear {target} rooms, find {itemTarget} items, gain {levelTarget} levels', type: 'completionist', baseTarget: 50, itemBase: 2, levelBase: 3, scaleKey: 'mixed', scaleFn: 'mixed', baseReward: { gems: 8, starDust: 3, essence: 40 }, rewardScale: ['gems', 'starDust', 'essence'] },
 ];
+
+const QUEST_TIER_COLORS = { quick: '#66bb6a', standard: '#42a5f5', epic: '#ab47bc' };
+const QUEST_CATEGORY_LABELS = { combat: 'Combat', economy: 'Economy', growth: 'Growth', challenge: 'Challenge' };
 
 // ============================================================
 // FORGE RECIPES
@@ -2814,7 +2839,7 @@ class GameEngine {
       essenceFromDuplicates: 0,
 
       formation: { front: [], back: [] },
-      guildMissions: { active: null, progress: {}, completed: 0, available: [] },
+      guildMissions: { active: [], progress: [], completed: 0, available: [], streak: 0, refreshCooldown: 0 },
       activeBlessingCombos: [],
       guildRank: 0,
       guildUpgrades: {
@@ -3367,6 +3392,7 @@ class GameEngine {
     if (cfg.baseCooldown > 0) {
       this.state.skillCooldowns[skillId] = this.getEffectiveCooldown(skillId);
     }
+    this._trackQuestProgress('skillsUsed', 1);
     return { skillId, type: cfg.type, value, crit: isCrit };
   }
 
@@ -3408,12 +3434,11 @@ class GameEngine {
       output.lootGold = bonusGold;
     }
 
-    // track mission progress
-    if (this.state.guildMissions && this.state.guildMissions.active) {
-      const mp = this.state.guildMissions.progress;
-      mp.rooms = (mp.rooms || 0) + 1;
-      if (result.isBoss) mp.bossKills = (mp.bossKills || 0) + 1;
-    }
+    // track quest progress
+    this._trackQuestProgress('rooms', 1);
+    this._trackQuestProgress('roomsNoWipe', 1);
+    this._trackQuestProgress('goldEarned', goldReward);
+    if (result.isBoss) this._trackQuestProgress('bossKills', 1);
 
     // award party XP
     output.levelUps = this._awardPartyXP(floor);
@@ -3421,10 +3446,8 @@ class GameEngine {
     // roll for item drop
     output.itemDrop = this._rollItemDrop(floor, result.isBoss);
 
-    // track item found for mission
-    if (output.itemDrop && this.state.guildMissions && this.state.guildMissions.active) {
-      this.state.guildMissions.progress.itemsFound = (this.state.guildMissions.progress.itemsFound || 0) + 1;
-    }
+    // track item found for quest
+    if (output.itemDrop) this._trackQuestProgress('itemsFound', 1);
 
     // save persistent HP after combat win
     if (this.state.dungeon.combatState) {
@@ -3457,6 +3480,8 @@ class GameEngine {
     this.state.dungeon.currentRoom = 0;
     this.state.dungeon.wipeCooldown = 3;
     this.state.dungeon.persistentHP = null; // full heal on wipe
+    // reset roomsNoWipe counter on wipe
+    this._resetQuestProgress('roomsNoWipe');
     return output;
   }
 
@@ -3514,12 +3539,11 @@ class GameEngine {
       result.lootGold = bonusGold;
     }
 
-    // track mission progress
-    if (this.state.guildMissions && this.state.guildMissions.active) {
-      const mp = this.state.guildMissions.progress;
-      mp.rooms = (mp.rooms || 0) + 1;
-      if (combat.isBoss) mp.bossKills = (mp.bossKills || 0) + 1;
-    }
+    // track quest progress
+    this._trackQuestProgress('rooms', 1);
+    this._trackQuestProgress('roomsNoWipe', 1);
+    this._trackQuestProgress('goldEarned', goldReward);
+    if (combat.isBoss) this._trackQuestProgress('bossKills', 1);
 
     // award party XP
     result.levelUps = this._awardPartyXP(floor);
@@ -3527,10 +3551,7 @@ class GameEngine {
     // roll for item drop
     result.itemDrop = this._rollItemDrop(floor, combat.isBoss);
 
-    // track item found for mission
-    if (result.itemDrop && this.state.guildMissions && this.state.guildMissions.active) {
-      this.state.guildMissions.progress.itemsFound = (this.state.guildMissions.progress.itemsFound || 0) + 1;
-    }
+    if (result.itemDrop) this._trackQuestProgress('itemsFound', 1);
 
     // advance room
     this.state.dungeon.currentRoom++;
@@ -3589,6 +3610,7 @@ class GameEngine {
         this.state.totalDeaths++;
         results.wiped = true;
         results.maxFloorReached = floor;
+        this._resetQuestProgress('roomsNoWipe');
         // on wipe, return to last checkpoint
         const checkpoint = Math.max(1, Math.floor((floor - 1) / this.config.dungeon.bossInterval) * this.config.dungeon.bossInterval + 1);
         this.state.dungeon.currentFloor = checkpoint;
@@ -3643,6 +3665,7 @@ class GameEngine {
     if (this.state.gold < cost) return false;
     this.state.gold -= cost;
     this.state.buildings[name].level++;
+    this._trackQuestProgress('buildingUpgrades', 1);
     return true;
   }
 
@@ -3731,6 +3754,7 @@ class GameEngine {
     const idx = this.state.party.length;
     this.state.party.push({ classType, level: 1, xp: 0, tier: 1, specialization: null, tierChoices: {}, ascendedRank: 0 });
     this.state.partyRecruitCount++;
+    this._trackQuestProgress('recruited', 1);
     // auto-assign to formation
     if (this.state.formation) {
       if (classType === 'warrior') {
@@ -3751,11 +3775,8 @@ class GameEngine {
       * holySymbolBonus;
     this.state.gold -= goldAmount;
     this.state.faith += faithGained;
-    // track mission progress
-    if (this.state.guildMissions && this.state.guildMissions.active) {
-      this.state.guildMissions.progress.goldConverted = (this.state.guildMissions.progress.goldConverted || 0) + goldAmount;
-      this.state.guildMissions.progress.faithGained = (this.state.guildMissions.progress.faithGained || 0) + faithGained;
-    }
+    this._trackQuestProgress('goldConverted', goldAmount);
+    this._trackQuestProgress('faithGained', faithGained);
     return true;
   }
 
@@ -3776,6 +3797,7 @@ class GameEngine {
     if (templeLevel < reqTemple) return false;
     this.state.faith -= tierInfo.cost;
     this.state.blessings[type] = currentTier + 1;
+    this._trackQuestProgress('blessingUpgraded', 1);
     return true;
   }
 
@@ -3945,7 +3967,7 @@ class GameEngine {
     const keepItemCollection = this.state.itemCollection ? JSON.parse(JSON.stringify(this.state.itemCollection)) : {};
     const keepItemCollectionCount = this.state.itemCollectionCount || 0;
     const keepEssence = this.state.essenceFromDuplicates || 0;
-    const keepGuildMissions = this.state.guildMissions ? JSON.parse(JSON.stringify(this.state.guildMissions)) : { active: null, progress: {}, completed: 0, available: [] };
+    const keepGuildMissions = this.state.guildMissions ? JSON.parse(JSON.stringify(this.state.guildMissions)) : { active: [], progress: [], completed: 0, available: [], streak: 0, refreshCooldown: 0 };
 
     this._initState();
     this.state.starDust = keepStarDust;
@@ -4036,9 +4058,7 @@ class GameEngine {
         member.xp -= needed;
         member.level++;
         levelUps.push(member);
-        if (this.state.guildMissions && this.state.guildMissions.active) {
-          this.state.guildMissions.progress.partyLevels = (this.state.guildMissions.progress.partyLevels || 0) + 1;
-        }
+        this._trackQuestProgress('partyLevels', 1);
         needed = this._xpForLevel(member.level);
       }
     }
@@ -4352,7 +4372,9 @@ class GameEngine {
       this.state.itemCollectionCount++;
     } else {
       const essenceByRarity = { common: 1, uncommon: 2, rare: 5, epic: 10, legendary: 25, mythic: 100 };
-      this.state.essenceFromDuplicates += (essenceByRarity[rarity] || 1);
+      const essGain = essenceByRarity[rarity] || 1;
+      this.state.essenceFromDuplicates += essGain;
+      this._trackQuestProgress('essenceGained', essGain);
     }
     return { item, isDuplicate };
   }
@@ -4385,83 +4407,182 @@ class GameEngine {
 
   // ---- Guild Missions ----
 
+  _trackQuestProgress(type, amount) {
+    if (!this.state.guildMissions || !this.state.guildMissions.active) return;
+    const active = this.state.guildMissions.active;
+    const progress = this.state.guildMissions.progress;
+    for (let i = 0; i < active.length; i++) {
+      if (!progress[i]) continue;
+      progress[i][type] = (progress[i][type] || 0) + amount;
+    }
+  }
+
+  _resetQuestProgress(type) {
+    if (!this.state.guildMissions || !this.state.guildMissions.active) return;
+    const progress = this.state.guildMissions.progress;
+    for (let i = 0; i < progress.length; i++) {
+      if (progress[i]) progress[i][type] = 0;
+    }
+  }
+
+  _generateQuest(template) {
+    const maxFloor = this.state.dungeon.maxFloor || 1;
+    const goldPerRoom = this.getGoldPerRoom(maxFloor);
+    const templeLevel = this.state.buildings.temple ? this.state.buildings.temple.level : 0;
+    const completed = this.state.guildMissions ? this.state.guildMissions.completed : 0;
+
+    let target = template.baseTarget || 0;
+    if (template.scaleFn === 'linear') target = template.baseTarget * (1 + maxFloor / 30);
+    else if (template.scaleFn === 'sqrt') target = template.baseTarget * (1 + Math.sqrt(maxFloor / 10));
+    else if (template.scaleFn === 'push') target = maxFloor + 3 + Math.floor(Math.sqrt(maxFloor));
+    else if (template.scaleFn === 'bigPush') target = maxFloor + 5 + Math.floor(Math.sqrt(maxFloor) * 1.5);
+    else if (template.scaleFn === 'income') target = Math.max(template.baseTarget, goldPerRoom * template.baseTarget / 5);
+    else if (template.scaleFn === 'building') target = template.baseTarget * (1 + templeLevel * 0.5);
+    target = Math.ceil(target);
+
+    let bossTarget = 0;
+    if (template.bossBase) bossTarget = Math.ceil(template.bossBase * (1 + Math.sqrt(maxFloor / 10)));
+    let faithTarget = 0;
+    if (template.faithBase) faithTarget = Math.ceil(template.faithBase * (1 + templeLevel * 0.3));
+    let itemTarget = template.itemBase || 0;
+    let levelTarget = template.levelBase || 0;
+
+    const reward = {};
+    for (const [key, val] of Object.entries(template.baseReward)) {
+      let scaled = val;
+      if (template.rewardScale.includes(key)) {
+        if (key === 'gems') scaled = val * Math.min(3, 1 + Math.floor(completed / 5) * 0.5);
+        else if (key === 'gold') scaled = val * (1 + maxFloor / 20);
+        else if (key === 'faith') scaled = val * (1 + templeLevel * 0.3);
+        else if (key === 'essence') scaled = val * (1 + Math.floor(maxFloor / 25));
+      }
+      reward[key] = Math.ceil(scaled);
+    }
+
+    let desc = template.desc
+      .replace('{target}', formatNumber(target))
+      .replace('{bossTarget}', formatNumber(bossTarget))
+      .replace('{faithTarget}', formatNumber(faithTarget))
+      .replace('{itemTarget}', itemTarget)
+      .replace('{levelTarget}', levelTarget);
+
+    return {
+      templateId: template.id, name: template.name, desc,
+      type: template.type, target, bossTarget, faithTarget, itemTarget, levelTarget,
+      reward, tier: template.tier, category: template.category,
+    };
+  }
+
   refreshMissions() {
     if (!this.state.guildMissions) return;
-    if (!GUILD_MISSIONS) return;
     const ghLevel = this.state.buildings.guildHall ? this.state.buildings.guildHall.level : 0;
     if (ghLevel < 2) return;
+    const categories = ['combat', 'economy', 'growth', 'challenge'];
+    const byCategory = {};
+    for (const t of QUEST_POOL) {
+      if (!byCategory[t.category]) byCategory[t.category] = [];
+      byCategory[t.category].push(t);
+    }
     const available = [];
-    const used = new Set();
-    for (let i = 0; i < 3; i++) {
-      let idx;
+    const usedIds = new Set();
+    // pick 1 from each category first
+    for (const cat of categories) {
+      const pool = byCategory[cat];
+      if (!pool || pool.length === 0) continue;
+      let pick;
       let attempts = 0;
       do {
-        idx = Math.floor(this.rng.next() * GUILD_MISSIONS.length);
+        pick = pool[Math.floor(this.rng.next() * pool.length)];
         attempts++;
-      } while (used.has(idx) && attempts < 20);
-      used.add(idx);
-      const template = GUILD_MISSIONS[idx];
-      const scaleFactor = Math.min(3, 1 + Math.log(this.state.guildMissions.completed + 1) * 0.3);
-      available.push({
-        templateId: template.id,
-        name: template.name,
-        desc: template.desc.replace('{target}', Math.ceil(template.target * scaleFactor)).replace('{bossTarget}', Math.ceil((template.bossTarget || 0) * scaleFactor)),
-        type: template.type,
-        target: Math.ceil(template.target * scaleFactor),
-        bossTarget: template.bossTarget ? Math.ceil(template.bossTarget * scaleFactor) : 0,
-        reward: template.reward,
-        goldCost: Math.ceil(template.goldCost * scaleFactor),
-      });
+      } while (usedIds.has(pick.id) && attempts < 20);
+      usedIds.add(pick.id);
+      available.push(this._generateQuest(pick));
+    }
+    // fill to 5 total from any category
+    let fillAttempts = 0;
+    while (available.length < 5 && fillAttempts < 40) {
+      const pick = QUEST_POOL[Math.floor(this.rng.next() * QUEST_POOL.length)];
+      fillAttempts++;
+      if (usedIds.has(pick.id)) continue;
+      usedIds.add(pick.id);
+      available.push(this._generateQuest(pick));
     }
     this.state.guildMissions.available = available;
   }
 
   acceptMission(index) {
     if (!this.state.guildMissions) return false;
-    if (this.state.guildMissions.active) return false;
-    const mission = this.state.guildMissions.available[index];
+    const gm = this.state.guildMissions;
+    if (!gm.active) gm.active = [];
+    if (!gm.progress) gm.progress = [];
+    if (gm.active.length >= 3) return false;
+    const mission = gm.available[index];
     if (!mission) return false;
-    if (this.state.gold < mission.goldCost) return false;
-    this.state.gold -= mission.goldCost;
-    this.state.guildMissions.active = mission;
-    this.state.guildMissions.progress = { rooms: 0, bossKills: 0, goldConverted: 0, partyLevels: 0, faithGained: 0, itemsFound: 0 };
-    this.state.guildMissions.available = [];
+    gm.active.push(mission);
+    gm.progress.push({ rooms: 0, bossKills: 0, goldConverted: 0, partyLevels: 0, faithGained: 0, itemsFound: 0, goldEarned: 0, roomsNoWipe: 0, skillsUsed: 0, potionsBrewed: 0, buildingUpgrades: 0, essenceGained: 0, blessingUpgraded: 0, recruited: 0 });
+    gm.available.splice(index, 1);
     return true;
   }
 
   _checkMissionProgress() {
-    if (!this.state.guildMissions || !this.state.guildMissions.active) return null;
-    const m = this.state.guildMissions.active;
-    const p = this.state.guildMissions.progress;
-    let done = false;
-    if (m.type === 'rooms') done = p.rooms >= m.target;
-    else if (m.type === 'bossKills') done = p.bossKills >= m.target;
-    else if (m.type === 'goldConverted') done = p.goldConverted >= m.target;
-    else if (m.type === 'floorReached') done = this.state.dungeon.currentFloor >= m.target;
-    else if (m.type === 'partyLevels') done = p.partyLevels >= m.target;
-    else if (m.type === 'faithGained') done = p.faithGained >= m.target;
-    else if (m.type === 'itemsFound') done = p.itemsFound >= m.target;
-    else if (m.type === 'grand') done = p.rooms >= m.target && p.bossKills >= m.bossTarget;
-    if (done) {
-      // award rewards
-      if (m.reward.gems) this.state.gems += m.reward.gems;
-      if (m.reward.faith) this.state.faith += m.reward.faith;
-      if (m.reward.essence) this.state.essenceFromDuplicates += m.reward.essence;
-      this.state.guildMissions.completed++;
-      const completedName = m.name;
-      this.state.guildMissions.active = null;
-      this.state.guildMissions.progress = {};
-      this.refreshMissions();
-      return completedName;
+    if (!this.state.guildMissions) return null;
+    const gm = this.state.guildMissions;
+    if (!gm.active || gm.active.length === 0) return null;
+    const completed = [];
+    for (let i = gm.active.length - 1; i >= 0; i--) {
+      const m = gm.active[i];
+      const p = gm.progress[i];
+      if (!p) continue;
+      let done = false;
+      if (m.type === 'rooms') done = p.rooms >= m.target;
+      else if (m.type === 'bossKills') done = p.bossKills >= m.target;
+      else if (m.type === 'goldConverted') done = p.goldConverted >= m.target;
+      else if (m.type === 'floorReached') done = this.state.dungeon.currentFloor >= m.target;
+      else if (m.type === 'partyLevels') done = p.partyLevels >= m.target;
+      else if (m.type === 'faithGained') done = p.faithGained >= m.target;
+      else if (m.type === 'itemsFound') done = p.itemsFound >= m.target;
+      else if (m.type === 'roomsNoWipe') done = p.roomsNoWipe >= m.target;
+      else if (m.type === 'skillsUsed') done = p.skillsUsed >= m.target;
+      else if (m.type === 'goldEarned') done = p.goldEarned >= m.target;
+      else if (m.type === 'potionsBrewed') done = p.potionsBrewed >= m.target;
+      else if (m.type === 'buildingUpgrades') done = p.buildingUpgrades >= m.target;
+      else if (m.type === 'essenceGained') done = p.essenceGained >= m.target;
+      else if (m.type === 'blessingUpgraded') done = p.blessingUpgraded >= m.target;
+      else if (m.type === 'recruited') done = p.recruited >= m.target;
+      else if (m.type === 'grand') done = p.rooms >= m.target && p.bossKills >= m.bossTarget;
+      else if (m.type === 'holyWarrior') done = p.bossKills >= m.bossTarget && p.faithGained >= m.faithTarget;
+      else if (m.type === 'completionist') done = p.rooms >= m.target && p.itemsFound >= m.itemTarget && p.partyLevels >= m.levelTarget;
+      if (done) {
+        // apply streak bonus
+        const streakMult = 1 + Math.min(gm.streak, 5) * 0.10;
+        if (m.reward.gems) this.state.gems += Math.ceil(m.reward.gems * streakMult);
+        if (m.reward.faith) this.state.faith += Math.ceil(m.reward.faith * streakMult);
+        if (m.reward.essence) this.state.essenceFromDuplicates += Math.ceil(m.reward.essence * streakMult);
+        if (m.reward.gold) this.state.gold += Math.ceil(m.reward.gold * streakMult);
+        if (m.reward.starDust) { this.state.starDust += m.reward.starDust; this.state.totalStarDust += m.reward.starDust; }
+        gm.completed++;
+        gm.streak = Math.min(gm.streak + 1, 5);
+        completed.push(m.name);
+        gm.active.splice(i, 1);
+        gm.progress.splice(i, 1);
+      }
     }
-    return null;
+    if (completed.length > 0 && gm.active.length === 0 && gm.available.length === 0) {
+      this.refreshMissions();
+    }
+    return completed.length > 0 ? completed : null;
   }
 
-  abandonMission() {
-    if (!this.state.guildMissions || !this.state.guildMissions.active) return false;
-    this.state.guildMissions.active = null;
-    this.state.guildMissions.progress = {};
-    this.refreshMissions();
+  abandonMission(index) {
+    if (!this.state.guildMissions) return false;
+    const gm = this.state.guildMissions;
+    if (!gm.active || index < 0 || index >= gm.active.length) return false;
+    gm.active.splice(index, 1);
+    gm.progress.splice(index, 1);
+    gm.streak = 0;
+    if (gm.active.length === 0 && gm.available.length === 0) {
+      this.refreshMissions();
+    }
     return true;
   }
 
@@ -4644,6 +4765,7 @@ class GameEngine {
           const pick = available[Math.floor(this.rng.next() * available.length)];
           this.state.potions[pick]++;
           events.potionBrewed = pick;
+          this._trackQuestProgress('potionsBrewed', 1);
         }
       }
     }
@@ -4765,9 +4887,14 @@ class GameEngine {
     events.milestones = this._checkMilestones();
     events.synergies = this._checkSynergies();
 
-    // check guild mission completion
-    const missionComplete = this._checkMissionProgress();
-    if (missionComplete) events.missionComplete = missionComplete;
+    // check quest completion
+    const questsComplete = this._checkMissionProgress();
+    if (questsComplete) events.questsComplete = questsComplete;
+
+    // tick refresh cooldown
+    if (this.state.guildMissions && this.state.guildMissions.refreshCooldown > 0) {
+      this.state.guildMissions.refreshCooldown = Math.max(0, this.state.guildMissions.refreshCooldown - deltaSeconds);
+    }
 
     // check blessing combos
     events.newCombos = this._checkBlessingCombos();
@@ -5056,7 +5183,7 @@ function formatDuration(seconds) {
 // ============================================================
 
 const SAVE_KEY = 'dungster-save';
-const SAVE_VERSION = 17;
+const SAVE_VERSION = 18;
 
 function saveGame(engine) {
   const save = {
@@ -5138,7 +5265,7 @@ function migrateSave(save) {
   }
   if (save.version === 7) {
     const s = save.state;
-    if (!s.guildMissions) s.guildMissions = { active: null, progress: {}, completed: 0, available: [] };
+    if (!s.guildMissions) s.guildMissions = { active: [], progress: [], completed: 0, available: [], streak: 0, refreshCooldown: 0 };
     if (!s.activeBlessingCombos) s.activeBlessingCombos = [];
     save.version = 8;
   }
@@ -5216,6 +5343,26 @@ function migrateSave(save) {
     if (s.devotions && s.devotions.radiantShield === undefined) s.devotions.radiantShield = false;
     if (s.devotions && s.devotions.soulHarvest === undefined) s.devotions.soulHarvest = false;
     save.version = 17;
+  }
+  if (save.version === 17) {
+    const s = save.state;
+    if (s.guildMissions) {
+      const gm = s.guildMissions;
+      // migrate active from object to array
+      if (gm.active && !Array.isArray(gm.active)) {
+        gm.active = [gm.active];
+        gm.progress = [gm.progress || {}];
+      } else if (!gm.active) {
+        gm.active = [];
+        gm.progress = [];
+      }
+      if (!Array.isArray(gm.progress)) gm.progress = [];
+      if (gm.streak === undefined) gm.streak = 0;
+      if (gm.refreshCooldown === undefined) gm.refreshCooldown = 0;
+    } else {
+      s.guildMissions = { active: [], progress: [], completed: 0, available: [], streak: 0, refreshCooldown: 0 };
+    }
+    save.version = 18;
   }
   return save;
 }
@@ -6760,96 +6907,141 @@ function CollectionCodex({ itemCollection, itemCollectionCount, essenceFromDupli
 
 function getMissionProgressText(active, progress) {
   if (!active) return '';
-  if (active.type === 'rooms') return (progress.rooms || 0) + '/' + active.target + ' rooms';
-  if (active.type === 'bossKills') return (progress.bossKills || 0) + '/' + active.target + ' bosses';
-  if (active.type === 'goldConverted') return formatNumber(progress.goldConverted || 0) + '/' + formatNumber(active.target) + ' gold';
+  const p = progress || {};
+  if (active.type === 'rooms') return (p.rooms || 0) + '/' + active.target + ' rooms';
+  if (active.type === 'bossKills') return (p.bossKills || 0) + '/' + active.target + ' bosses';
+  if (active.type === 'goldConverted') return formatNumber(p.goldConverted || 0) + '/' + formatNumber(active.target) + ' gold';
   if (active.type === 'floorReached') return 'Floor ' + engine.state.dungeon.currentFloor + '/' + active.target;
-  if (active.type === 'partyLevels') return (progress.partyLevels || 0) + '/' + active.target + ' levels';
-  if (active.type === 'faithGained') return formatNumber(progress.faithGained || 0) + '/' + formatNumber(active.target) + ' faith';
-  if (active.type === 'itemsFound') return (progress.itemsFound || 0) + '/' + active.target + ' items';
-  if (active.type === 'grand') return (progress.rooms || 0) + '/' + active.target + ' rooms, ' + (progress.bossKills || 0) + '/' + active.bossTarget + ' bosses';
+  if (active.type === 'partyLevels') return (p.partyLevels || 0) + '/' + active.target + ' levels';
+  if (active.type === 'faithGained') return formatNumber(p.faithGained || 0) + '/' + formatNumber(active.target) + ' faith';
+  if (active.type === 'itemsFound') return (p.itemsFound || 0) + '/' + active.target + ' items';
+  if (active.type === 'roomsNoWipe') return (p.roomsNoWipe || 0) + '/' + active.target + ' rooms';
+  if (active.type === 'skillsUsed') return (p.skillsUsed || 0) + '/' + active.target + ' skills';
+  if (active.type === 'goldEarned') return formatNumber(p.goldEarned || 0) + '/' + formatNumber(active.target) + ' gold';
+  if (active.type === 'potionsBrewed') return (p.potionsBrewed || 0) + '/' + active.target + ' potions';
+  if (active.type === 'buildingUpgrades') return (p.buildingUpgrades || 0) + '/' + active.target + ' upgrades';
+  if (active.type === 'essenceGained') return (p.essenceGained || 0) + '/' + active.target + ' essence';
+  if (active.type === 'blessingUpgraded') return (p.blessingUpgraded || 0) + '/' + active.target + ' blessings';
+  if (active.type === 'recruited') return (p.recruited || 0) + '/' + active.target + ' recruits';
+  if (active.type === 'grand') return (p.rooms || 0) + '/' + active.target + ' rooms, ' + (p.bossKills || 0) + '/' + active.bossTarget + ' bosses';
+  if (active.type === 'holyWarrior') return (p.bossKills || 0) + '/' + active.bossTarget + ' bosses, ' + formatNumber(p.faithGained || 0) + '/' + formatNumber(active.faithTarget) + ' faith';
+  if (active.type === 'completionist') return (p.rooms || 0) + '/' + active.target + ' rooms, ' + (p.itemsFound || 0) + '/' + active.itemTarget + ' items, ' + (p.partyLevels || 0) + '/' + active.levelTarget + ' levels';
   return '';
 }
 
-function TownMissionBanner({ guildMissions, guildHallLevel }) {
+function TownMissionBanner({ guildMissions, guildHallLevel, onBannerClick }) {
   if (guildHallLevel < 2) return null;
-  const active = guildMissions.active;
-  if (!active && (!guildMissions.available || guildMissions.available.length === 0)) return null;
+  const active = Array.isArray(guildMissions.active) ? guildMissions.active : [];
+  const available = guildMissions.available || [];
+  if (active.length === 0 && available.length === 0) return null;
 
-  if (active) {
-    const progressText = getMissionProgressText(active, guildMissions.progress || {});
+  if (active.length > 0) {
+    const progress = Array.isArray(guildMissions.progress) ? guildMissions.progress : [];
+    if (active.length === 1) {
+      const progressText = getMissionProgressText(active[0], progress[0] || {});
+      return html`
+        <div class="town-mission-banner" onClick=${onBannerClick}>
+          <span class="town-mission-label">Quest</span>
+          <span class="town-mission-name">${active[0].name}</span>
+          <span class="town-mission-progress">${progressText}</span>
+        </div>
+      `;
+    }
     return html`
-      <div class="town-mission-banner">
-        <span class="town-mission-label">Mission</span>
-        <span class="town-mission-name">${active.name}</span>
-        <span class="town-mission-progress">${progressText}</span>
+      <div class="town-mission-banner" onClick=${onBannerClick}>
+        <span class="town-mission-label">Quests</span>
+        <span class="town-mission-name">${active.length} active</span>
+        <span class="town-mission-progress">${active.map(q => q.name).join(', ')}</span>
       </div>
     `;
   }
 
   return html`
-    <div class="town-mission-banner town-mission-hint">
-      ${guildMissions.available.length} guild mission${guildMissions.available.length > 1 ? 's' : ''} available
+    <div class="town-mission-banner town-mission-hint" onClick=${onBannerClick}>
+      ${available.length} quest${available.length !== 1 ? 's' : ''} available
     </div>
   `;
 }
 
 function GuildMissionsPanel({ guildMissions, gold, onAccept, onAbandon, onRefresh, guildHallLevel }) {
   if (guildHallLevel < 2) return null;
-  const [open, setOpen] = useState(false);
-  const active = guildMissions.active;
-  const progress = guildMissions.progress || {};
-
-  const getProgressText = () => getMissionProgressText(active, progress);
+  const [open, setOpen] = useState(true);
+  const active = Array.isArray(guildMissions.active) ? guildMissions.active : [];
+  const progress = Array.isArray(guildMissions.progress) ? guildMissions.progress : [];
+  const available = guildMissions.available || [];
+  const streak = guildMissions.streak || 0;
+  const refreshCooldown = guildMissions.refreshCooldown || 0;
 
   const rewardText = (reward) => {
     const parts = [];
     if (reward.gems) parts.push(reward.gems + ' gems');
+    if (reward.gold) parts.push(formatNumber(reward.gold) + ' gold');
     if (reward.faith) parts.push(formatNumber(reward.faith) + ' faith');
     if (reward.essence) parts.push(reward.essence + ' essence');
+    if (reward.starDust) parts.push(reward.starDust + ' star dust');
     return parts.join(', ');
   };
+
+  const tierBadge = (tier) => html`<span class="quest-tier-badge" style=${{ background: QUEST_TIER_COLORS[tier] || '#666' }}>${tier}</span>`;
 
   return html`
     <div class="card">
       <div class="collapsible-header" onClick=${() => setOpen(!open)}>
         <div>
-          <span class="card-title" style=${{ marginBottom: 0 }}>Guild Missions</span>
+          <span class="card-title" style=${{ marginBottom: 0 }}>Guild Quests</span>
           <span style=${{ marginLeft: '8px', fontSize: '0.8rem', color: '#888' }}>${guildMissions.completed} completed</span>
+          ${streak > 0 && html`<span class="quest-streak" style=${{ marginLeft: '8px' }}>Streak x${streak} (+${streak * 10}%)</span>`}
         </div>
         <span class="collapse-arrow ${open ? 'open' : ''}">></span>
       </div>
       ${open && html`
         <div style=${{ marginTop: '8px' }}>
-          ${active && html`
-            <div class="mission-card">
-              <div class="mission-name">Active: ${active.name}</div>
-              <div class="mission-desc">${active.desc}</div>
-              <div class="mission-progress-text">${getProgressText()}</div>
-              <div class="mission-reward">Reward: ${rewardText(active.reward)}</div>
-              <button class="btn btn-mission-abandon" onClick=${onAbandon}>Abandon</button>
-            </div>
-          `}
-          ${!active && html`
-            <div>
-              ${guildMissions.available.length === 0 && html`
-                <button class="btn btn-mission" onClick=${onRefresh}>Refresh Missions</button>
-              `}
-              ${guildMissions.available.map((m, i) => html`
-                <div key=${i} class="mission-card">
-                  <div class="mission-name">${m.name}</div>
-                  <div class="mission-desc">${m.desc}</div>
-                  <div class="mission-reward">Reward: ${rewardText(m.reward)}</div>
-                  <button
-                    class="btn btn-mission"
-                    disabled=${gold < m.goldCost}
-                    onClick=${() => onAccept(i)}
-                  >
-                    Accept (${formatNumber(m.goldCost)} gold)
-                  </button>
+          ${active.length > 0 && html`
+            <div style=${{ marginBottom: '8px', fontSize: '0.75rem', color: '#888' }}>Active (${active.length}/3)</div>
+            ${active.map((m, i) => html`
+              <div key=${'a'+i} class="mission-card">
+                <div style=${{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                  ${tierBadge(m.tier)}
+                  <span class="mission-name">${m.name}</span>
+                  <span class="quest-category" style=${{ marginLeft: 'auto' }}>${QUEST_CATEGORY_LABELS[m.category] || ''}</span>
                 </div>
-              `)}
+                <div class="mission-desc">${m.desc}</div>
+                <div class="mission-progress-text">${getMissionProgressText(m, progress[i] || {})}</div>
+                <div class="mission-reward">Reward: ${rewardText(m.reward)}${streak > 0 ? ' (+' + (streak * 10) + '% streak)' : ''}</div>
+                <button class="btn btn-mission-abandon" onClick=${() => onAbandon(i)}>Abandon</button>
+              </div>
+            `)}
+          `}
+          ${active.length < 3 && available.length > 0 && html`
+            <div style=${{ marginBottom: '4px', marginTop: '8px', fontSize: '0.75rem', color: '#888' }}>Available</div>
+          `}
+          ${available.map((m, i) => html`
+            <div key=${'q'+i} class="mission-card">
+              <div style=${{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                ${tierBadge(m.tier)}
+                <span class="mission-name">${m.name}</span>
+                <span class="quest-category" style=${{ marginLeft: 'auto' }}>${QUEST_CATEGORY_LABELS[m.category] || ''}</span>
+              </div>
+              <div class="mission-desc">${m.desc}</div>
+              <div class="mission-reward">Reward: ${rewardText(m.reward)}</div>
+              <button
+                class="btn btn-mission"
+                disabled=${active.length >= 3}
+                onClick=${() => onAccept(i)}
+              >
+                Accept
+              </button>
             </div>
+          `)}
+          ${available.length === 0 && active.length === 0 && html`
+            <button class="btn btn-mission" disabled=${refreshCooldown > 0} onClick=${onRefresh}>
+              ${refreshCooldown > 0 ? 'Refresh (' + Math.ceil(refreshCooldown) + 's)' : 'Refresh Quests'}
+            </button>
+          `}
+          ${available.length === 0 && active.length > 0 && html`
+            <button class="btn btn-mission" style=${{ marginTop: '8px' }} disabled=${refreshCooldown > 0} onClick=${onRefresh}>
+              ${refreshCooldown > 0 ? 'Refresh (' + Math.ceil(refreshCooldown) + 's)' : 'Refresh Available'}
+            </button>
           `}
         </div>
       `}
@@ -7104,25 +7296,16 @@ function MiniFaithBar({ gold, faith, templeLevel, onConvert }) {
 }
 
 function MiniMissionTracker({ guildMissions }) {
-  const active = guildMissions ? guildMissions.active : null;
-  if (!active) return null;
-  const progress = guildMissions.progress || {};
-  let pct = 0;
-  let text = '';
-  if (active.type === 'rooms') { pct = (progress.rooms || 0) / active.target; text = (progress.rooms || 0) + '/' + active.target; }
-  else if (active.type === 'bossKills') { pct = (progress.bossKills || 0) / active.target; text = (progress.bossKills || 0) + '/' + active.target; }
-  else if (active.type === 'goldConverted') { pct = (progress.goldConverted || 0) / active.target; text = formatNumber(progress.goldConverted || 0) + '/' + formatNumber(active.target); }
-  else if (active.type === 'floorReached') { pct = (engine.state.dungeon.currentFloor) / active.target; text = engine.state.dungeon.currentFloor + '/' + active.target; }
-  else if (active.type === 'partyLevels') { pct = (progress.partyLevels || 0) / active.target; text = (progress.partyLevels || 0) + '/' + active.target; }
-  else if (active.type === 'faithGained') { pct = (progress.faithGained || 0) / active.target; text = formatNumber(progress.faithGained || 0) + '/' + formatNumber(active.target); }
-  else if (active.type === 'itemsFound') { pct = (progress.itemsFound || 0) / active.target; text = (progress.itemsFound || 0) + '/' + active.target; }
-  pct = Math.min(1, pct);
+  const activeList = guildMissions && Array.isArray(guildMissions.active) ? guildMissions.active : [];
+  const progressList = guildMissions && Array.isArray(guildMissions.progress) ? guildMissions.progress : [];
+  if (activeList.length === 0) return null;
+  const quest = activeList[0];
+  const prog = progressList[0] || {};
+  const text = getMissionProgressText(quest, prog);
+  const label = activeList.length > 1 ? 'Quests (' + activeList.length + ')' : 'Quest';
   return html`
     <div class="mini-section">
-      <div class="mini-section-title">Mission: ${active.name}</div>
-      <div class="progress-bar" style=${{ height: '6px' }}>
-        <div class="progress-fill" style=${{ width: (pct * 100) + '%', background: '#ffa726' }}></div>
-      </div>
+      <div class="mini-section-title">${label}: ${quest.name}</div>
       <div style=${{ fontSize: '0.65rem', color: '#888', marginTop: '2px' }}>${text}</div>
     </div>
   `;
@@ -7453,21 +7636,22 @@ function App() {
   }, []);
 
   const handleAcceptMission = useCallback((index) => {
+    const quest = engine.state.guildMissions.available[index];
     if (engine.acceptMission(index)) {
-      const m = engine.state.guildMissions.active;
-      addToast('achievement', 'Mission accepted: ' + m.name);
+      addToast('achievement', 'Quest accepted: ' + quest.name);
     }
   }, []);
 
-  const handleAbandonMission = useCallback(() => {
+  const handleAbandonMission = useCallback((index) => {
+    const quest = engine.state.guildMissions.active[index];
     setConfirmDialog({
-      title: 'Abandon Mission',
-      message: 'Abandon the current mission?',
-      warning: 'Gold cost is not refunded.',
+      title: 'Abandon Quest',
+      message: 'Abandon "' + (quest ? quest.name : 'quest') + '"?',
+      warning: 'Your streak will be reset.',
       confirmLabel: 'Abandon',
       onConfirm: () => {
-        if (engine.abandonMission()) {
-          addToast('achievement', 'Mission abandoned');
+        if (engine.abandonMission(index)) {
+          addToast('achievement', 'Quest abandoned');
         }
         setConfirmDialog(null);
       }
@@ -7475,7 +7659,9 @@ function App() {
   }, []);
 
   const handleRefreshMissions = useCallback(() => {
+    if (engine.state.guildMissions && engine.state.guildMissions.refreshCooldown > 0) return;
     engine.refreshMissions();
+    if (engine.state.guildMissions) engine.state.guildMissions.refreshCooldown = 30;
   }, []);
 
   const handleForgeReroll = useCallback((rarity) => {
@@ -7614,8 +7800,10 @@ function App() {
           const rankInfo = GUILD_RANKS[events.rankUp];
           if (rankInfo) addToast('achievement', 'Guild rank up: ' + rankInfo.name + '!');
         }
-        if (events.missionComplete) {
-          addToast('achievement', 'Mission complete: ' + events.missionComplete + '!');
+        if (events.questsComplete) {
+          for (const name of events.questsComplete) {
+            addToast('achievement', 'Quest complete: ' + name + '!');
+          }
           soundEngine.play('milestone');
         }
         if (events.newCombos && events.newCombos.length > 0) {
@@ -7803,7 +7991,7 @@ function App() {
           `}
           ${guildHallUnlocked && html`
             <${MiniMissionTracker}
-              guildMissions=${s.guildMissions || { active: null, progress: {}, completed: 0, available: [] }}
+              guildMissions=${s.guildMissions || { active: [], progress: [], completed: 0, available: [], streak: 0, refreshCooldown: 0 }}
             />
           `}
         </div>
@@ -7829,8 +8017,9 @@ function App() {
           ${activeTab === 'town' && html`
             ${guildHallUnlocked && html`
               <${TownMissionBanner}
-                guildMissions=${s.guildMissions || { active: null, progress: {}, completed: 0, available: [] }}
+                guildMissions=${s.guildMissions || { active: [], progress: [], completed: 0, available: [], streak: 0, refreshCooldown: 0 }}
                 guildHallLevel=${s.buildings.guildHall ? s.buildings.guildHall.level : 0}
+                onBannerClick=${() => handleTabChange('guild')}
               />
             `}
             <div class="panels-row">
@@ -7992,7 +8181,7 @@ function App() {
                 guildHallLevel=${s.buildings.guildHall ? s.buildings.guildHall.level : 0}
               />
               <${GuildMissionsPanel}
-                guildMissions=${s.guildMissions || { active: null, progress: {}, completed: 0, available: [] }}
+                guildMissions=${s.guildMissions || { active: [], progress: [], completed: 0, available: [], streak: 0, refreshCooldown: 0 }}
                 gold=${s.gold}
                 onAccept=${handleAcceptMission}
                 onAbandon=${handleAbandonMission}
