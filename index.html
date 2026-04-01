@@ -2756,6 +2756,8 @@ class GameEngine {
         inCombat: false,
         combatState: null,
         combatPendingClear: false,
+        persistentHP: null,
+        persistentMaxHP: 0,
       },
 
       blessings: {
@@ -3193,8 +3195,14 @@ class GameEngine {
     const enemy = this._getEnemyStats(floor, isBoss);
 
     this.state.dungeon.inCombat = true;
+    let startHP = player.totalHP;
+    if (this.state.dungeon.persistentHP !== null && this.state.dungeon.persistentHP > 0) {
+      const ratio = this.state.dungeon.persistentHP / (this.state.dungeon.persistentMaxHP || player.totalHP);
+      startHP = Math.min(player.totalHP, ratio * player.totalHP);
+    }
+    this.state.dungeon.persistentMaxHP = player.totalHP;
     this.state.dungeon.combatState = {
-      playerHP: player.totalHP,
+      playerHP: startHP,
       playerMaxHP: player.totalHP,
       enemyHP: enemy.hp,
       enemyMaxHP: enemy.hp,
@@ -3307,10 +3315,10 @@ class GameEngine {
   }
 
   activateSkill(skillId) {
-    if (!this.state.dungeon.inCombat || !this.state.dungeon.combatState) return null;
-    if (this.state.skillCooldowns[skillId] && this.state.skillCooldowns[skillId] > 0) return null;
     const cfg = SKILL_CONFIG[skillId];
     if (!cfg) return null;
+    if (cfg.type === 'damage' && (!this.state.dungeon.inCombat || !this.state.dungeon.combatState)) return null;
+    if (this.state.skillCooldowns[skillId] && this.state.skillCooldowns[skillId] > 0) return null;
 
     const player = this._calculatePlayerStats();
     const power = this.getSkillPower(skillId);
@@ -3330,10 +3338,14 @@ class GameEngine {
       cs.enemyHP -= value;
       if (cs.enemyHP < 0) cs.enemyHP = 0;
     } else if (cfg.type === 'heal') {
+      value = player.totalHP * power;
       if (cfg.duration) {
-        value = player.totalHP * power;
         const instantHeal = value / cfg.duration;
-        cs.playerHP = Math.min(cs.playerHP + instantHeal, cs.playerMaxHP);
+        if (cs) {
+          cs.playerHP = Math.min(cs.playerHP + instantHeal, cs.playerMaxHP);
+        } else if (this.state.dungeon.persistentHP !== null) {
+          this.state.dungeon.persistentHP = Math.min(this.state.dungeon.persistentHP + instantHeal, player.totalHP);
+        }
         this.state.skillEffects.push({
           skillId,
           totalValue: value - instantHeal,
@@ -3341,8 +3353,11 @@ class GameEngine {
           remainingTime: cfg.duration,
         });
       } else {
-        value = player.totalHP * power;
-        cs.playerHP = Math.min(cs.playerHP + value, cs.playerMaxHP);
+        if (cs) {
+          cs.playerHP = Math.min(cs.playerHP + value, cs.playerMaxHP);
+        } else if (this.state.dungeon.persistentHP !== null) {
+          this.state.dungeon.persistentHP = Math.min(this.state.dungeon.persistentHP + value, player.totalHP);
+        }
       }
     }
 
@@ -3408,11 +3423,18 @@ class GameEngine {
       this.state.guildMissions.progress.itemsFound = (this.state.guildMissions.progress.itemsFound || 0) + 1;
     }
 
+    // save persistent HP after combat win
+    if (this.state.dungeon.combatState) {
+      this.state.dungeon.persistentHP = this.state.dungeon.combatState.playerHP;
+      this.state.dungeon.persistentMaxHP = this.state.dungeon.combatState.playerMaxHP;
+    }
+
     // advance room
     this.state.dungeon.currentRoom++;
     if (this.state.dungeon.currentRoom >= this._getRoomsForFloor(floor)) {
       this.state.dungeon.currentFloor++;
       this.state.dungeon.currentRoom = 0;
+      this.state.dungeon.persistentHP = null; // full heal on new floor
       if (this.state.dungeon.currentFloor > this.state.dungeon.maxFloor) {
         this.state.dungeon.maxFloor = this.state.dungeon.currentFloor;
       }
@@ -3431,6 +3453,7 @@ class GameEngine {
     this.state.dungeon.currentFloor = checkpoint;
     this.state.dungeon.currentRoom = 0;
     this.state.dungeon.wipeCooldown = 3;
+    this.state.dungeon.persistentHP = null; // full heal on wipe
     return output;
   }
 
@@ -4667,6 +4690,31 @@ class GameEngine {
           }
         }
       } else if (this.state.dungeon.wipeCooldown <= 0) {
+        // Out-of-combat skill HoT effects
+        if (this.state.skillEffects && this.state.skillEffects.length > 0 && this.state.dungeon.persistentHP !== null) {
+          const player = this._calculatePlayerStats();
+          for (let i = this.state.skillEffects.length - 1; i >= 0; i--) {
+            const fx = this.state.skillEffects[i];
+            fx.remainingTime -= deltaSeconds;
+            const healPerSec = fx.totalValue / fx.duration;
+            this.state.dungeon.persistentHP = Math.min(
+              this.state.dungeon.persistentHP + healPerSec * deltaSeconds,
+              player.totalHP
+            );
+            if (fx.remainingTime <= 0) this.state.skillEffects.splice(i, 1);
+          }
+        }
+        // Out-of-combat regen
+        if (this.state.dungeon.persistentHP !== null && this.state.dungeon.persistentMaxHP > 0) {
+          const player = this._calculatePlayerStats();
+          const baseRegen = player.totalHP * 0.01;
+          const totalRegen = (player.regenPerSec + baseRegen) * deltaSeconds;
+          this.state.dungeon.persistentHP = Math.min(
+            this.state.dungeon.persistentHP + totalRegen,
+            player.totalHP
+          );
+          this.state.dungeon.persistentMaxHP = player.totalHP;
+        }
         this.state.dungeon.roomTimer += deltaSeconds;
         let roomTime = this.config.dungeon.baseRoomTime / (1 + this.state.buildings.blacksmith.level * 0.02);
         if (this.state.permanentUpgrades && this.state.permanentUpgrades.startingSpeed > 0) {
@@ -4999,7 +5047,7 @@ function formatDuration(seconds) {
 // ============================================================
 
 const SAVE_KEY = 'dungster-save';
-const SAVE_VERSION = 15;
+const SAVE_VERSION = 16;
 
 function saveGame(engine) {
   const save = {
@@ -5141,6 +5189,13 @@ function migrateSave(save) {
       s.buildings.arcaneTower = { level: 0, unlocked: false };
     }
     save.version = 15;
+  }
+  if (save.version === 15) {
+    if (save.state.dungeon) {
+      if (save.state.dungeon.persistentHP === undefined) save.state.dungeon.persistentHP = null;
+      if (save.state.dungeon.persistentMaxHP === undefined) save.state.dungeon.persistentMaxHP = 0;
+    }
+    save.version = 16;
   }
   return save;
 }
@@ -5423,8 +5478,12 @@ function DungeonStatus({ dungeon, roomsInFloor }) {
   const atBoss = isBossFloor && dungeon.currentRoom === bossRoom;
 
   const cs = (dungeon.inCombat || dungeon.combatPendingClear) && dungeon.combatState ? dungeon.combatState : null;
-  const playerHpPct = cs ? Math.max(0, cs.playerHP / cs.playerMaxHP * 100) : 0;
+  const showPersistentHP = !cs && dungeon.persistentHP !== null && dungeon.persistentMaxHP > 0;
+  const displayHP = cs ? cs.playerHP : (showPersistentHP ? dungeon.persistentHP : null);
+  const displayMaxHP = cs ? cs.playerMaxHP : (showPersistentHP ? dungeon.persistentMaxHP : null);
+  const playerHpPct = displayHP !== null ? Math.max(0, displayHP / displayMaxHP * 100) : 0;
   const enemyHpPct = cs ? Math.max(0, cs.enemyHP / cs.enemyMaxHP * 100) : 0;
+  const showPartyHP = cs || showPersistentHP;
 
   return html`
     <div class="card" style=${{ position: 'relative' }}>
@@ -5448,13 +5507,13 @@ function DungeonStatus({ dungeon, roomsInFloor }) {
         </div>
       </div>
       <div class="combat-bars-slot">
-        <div class="combat-bars" style=${{ visibility: cs ? 'visible' : 'hidden' }}>
+        <div class="combat-bars" style=${{ visibility: showPartyHP ? 'visible' : 'hidden' }}>
           <div class="combat-bar-row">
             <span class="combat-bar-label">Party</span>
             <div class="combat-bar-track">
-              <div class="combat-bar-fill-player" style=${{ width: playerHpPct + '%' }}></div>
+              <div class="combat-bar-fill-player" style=${{ width: playerHpPct + '%', opacity: showPersistentHP ? 0.6 : 1 }}></div>
             </div>
-            <span class="combat-bar-value">${cs ? formatNumber(cs.playerHP) : '\u00A0'}</span>
+            <span class="combat-bar-value">${displayHP !== null ? formatNumber(displayHP) : '\u00A0'}</span>
           </div>
           <div class="combat-bar-row">
             <span class="combat-bar-label">${cs && cs.isBoss ? 'BOSS' : 'Enemy'}</span>
@@ -5825,7 +5884,8 @@ function SkillBar({ skills, cooldowns, inCombat, onActivate }) {
           if (!cfg) return null;
           const cd = cooldowns[id] || 0;
           const onCooldown = cd > 0;
-          const ready = inCombat && !onCooldown;
+          const isHeal = cfg && cfg.type === 'heal';
+          const ready = (isHeal || inCombat) && !onCooldown;
           return html`
             <button key=${id}
               class="skill-btn ${cfg.type === 'heal' ? 'skill-heal' : 'skill-dmg'} ${ready ? 'skill-ready' : ''} ${cfg.spammable ? 'skill-spammable' : ''}"
