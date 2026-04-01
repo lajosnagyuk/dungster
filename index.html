@@ -3332,9 +3332,11 @@ class GameEngine {
     } else if (cfg.type === 'heal') {
       if (cfg.duration) {
         value = player.totalHP * power;
+        const instantHeal = value / cfg.duration;
+        cs.playerHP = Math.min(cs.playerHP + instantHeal, cs.playerMaxHP);
         this.state.skillEffects.push({
           skillId,
-          totalValue: value,
+          totalValue: value - instantHeal,
           duration: cfg.duration,
           remainingTime: cfg.duration,
         });
@@ -4621,22 +4623,6 @@ class GameEngine {
       }
     }
 
-    // skill heal-over-time effects
-    if (this.state.skillEffects && this.state.skillEffects.length > 0) {
-      for (let i = this.state.skillEffects.length - 1; i >= 0; i--) {
-        const fx = this.state.skillEffects[i];
-        fx.remainingTime -= deltaSeconds;
-        if (this.state.dungeon.combatState) {
-          const healPerSec = fx.totalValue / fx.duration;
-          this.state.dungeon.combatState.playerHP = Math.min(
-            this.state.dungeon.combatState.playerHP + healPerSec * deltaSeconds,
-            this.state.dungeon.combatState.playerMaxHP
-          );
-        }
-        if (fx.remainingTime <= 0) this.state.skillEffects.splice(i, 1);
-      }
-    }
-
     // dungeon auto-progress
     if (this.state.dungeon.isRunning) {
       // clear combat display from previous tick's ended combat
@@ -4663,6 +4649,21 @@ class GameEngine {
             this.state.dungeon.inCombat = false;
             this.state.dungeon.combatPendingClear = true;
             break;
+          }
+        }
+        // skill heal-over-time effects (after combat rounds so healing is visible)
+        if (this.state.skillEffects && this.state.skillEffects.length > 0) {
+          for (let i = this.state.skillEffects.length - 1; i >= 0; i--) {
+            const fx = this.state.skillEffects[i];
+            fx.remainingTime -= deltaSeconds;
+            if (this.state.dungeon.combatState) {
+              const healPerSec = fx.totalValue / fx.duration;
+              this.state.dungeon.combatState.playerHP = Math.min(
+                this.state.dungeon.combatState.playerHP + healPerSec * deltaSeconds,
+                this.state.dungeon.combatState.playerMaxHP
+              );
+            }
+            if (fx.remainingTime <= 0) this.state.skillEffects.splice(i, 1);
           }
         }
       } else if (this.state.dungeon.wipeCooldown <= 0) {
