@@ -550,6 +550,19 @@
     padding: 1px 0;
   }
 
+  .skill-btn.skill-spammable {
+    border-color: #ffa726;
+    background: linear-gradient(135deg, #2a1a00, #1a1a2e);
+    width: 54px;
+  }
+  .skill-btn.skill-spammable:active:not(:disabled) {
+    transform: scale(0.9);
+    filter: brightness(1.4);
+  }
+  .skill-btn.skill-spammable.skill-ready {
+    box-shadow: 0 0 8px rgba(255, 167, 38, 0.5);
+  }
+
   /* Boss indicators */
   .boss-floor { color: #e94560; font-weight: bold; }
   .boss-warning {
@@ -1591,6 +1604,16 @@ const RELIC_INFO = {
 // ============================================================
 
 const SKILL_CONFIG = {
+  quickStrike: {
+    name: 'Quick Strike',
+    abbr: 'ATK',
+    desc: 'Fast attack, no cooldown',
+    type: 'damage',
+    baseCooldown: 0,
+    baseMult: 0.4,
+    hero: true,
+    spammable: true,
+  },
   heroicStrike: {
     name: 'Heroic Strike',
     abbr: 'H.STR',
@@ -3261,7 +3284,7 @@ class GameEngine {
   }
 
   getAvailableSkills() {
-    const skills = ['heroicStrike'];
+    const skills = ['quickStrike', 'heroicStrike'];
     const classesInParty = new Set(this.state.party.map(m => m.classType));
     for (const [id, cfg] of Object.entries(SKILL_CONFIG)) {
       if (cfg.classReq && classesInParty.has(cfg.classReq)) skills.push(id);
@@ -3300,6 +3323,9 @@ class GameEngine {
       if (cfg.alwaysCrit) {
         value *= player.critMultiplier;
         isCrit = true;
+      } else if (this.rng.next() < player.totalCritChance) {
+        value *= player.critMultiplier;
+        isCrit = true;
       }
       cs.enemyHP -= value;
       if (cs.enemyHP < 0) cs.enemyHP = 0;
@@ -3318,7 +3344,9 @@ class GameEngine {
       }
     }
 
-    this.state.skillCooldowns[skillId] = this.getEffectiveCooldown(skillId);
+    if (cfg.baseCooldown > 0) {
+      this.state.skillCooldowns[skillId] = this.getEffectiveCooldown(skillId);
+    }
     return { skillId, type: cfg.type, value, crit: isCrit };
   }
 
@@ -5799,14 +5827,14 @@ function SkillBar({ skills, cooldowns, inCombat, onActivate }) {
           const ready = inCombat && !onCooldown;
           return html`
             <button key=${id}
-              class="skill-btn ${cfg.type === 'heal' ? 'skill-heal' : 'skill-dmg'} ${ready ? 'skill-ready' : ''}"
+              class="skill-btn ${cfg.type === 'heal' ? 'skill-heal' : 'skill-dmg'} ${ready ? 'skill-ready' : ''} ${cfg.spammable ? 'skill-spammable' : ''}"
               disabled=${!ready}
               onClick=${() => onActivate(id)}
               title=${cfg.name + ': ' + cfg.desc}
             >
               <span>${cfg.abbr}</span>
-              <span style=${{ fontSize: '0.5rem', color: '#888' }}>${cfg.type === 'heal' ? 'HEAL' : 'DMG'}</span>
-              ${onCooldown && html`<div class="skill-cd-overlay">${Math.ceil(cd)}s</div>`}
+              <span style=${{ fontSize: '0.5rem', color: '#888' }}>${cfg.spammable ? 'CLICK' : cfg.type === 'heal' ? 'HEAL' : 'DMG'}</span>
+              ${onCooldown && !cfg.spammable && html`<div class="skill-cd-overlay">${Math.ceil(cd)}s</div>`}
             </button>
           `;
         })}
@@ -7106,12 +7134,16 @@ function App() {
     if (engine.upgradeEquipment(slot)) soundEngine.play('upgrade');
   }, []);
 
+  const lastSkillClick = useRef(0);
   const handleSkillActivate = useCallback((skillId) => {
+    const now = Date.now();
+    if (now - lastSkillClick.current < 100) return;
+    lastSkillClick.current = now;
     const result = engine.activateSkill(skillId);
     if (result) {
       addFloatingNumber(result.type, result.value, result.crit);
       const cfg = SKILL_CONFIG[skillId];
-      if (cfg) addToast(result.type === 'heal' ? 'achievement' : 'boss', cfg.name + ': ' + formatNumber(result.value) + (result.crit ? ' CRIT!' : ''));
+      if (cfg && !cfg.spammable) addToast(result.type === 'heal' ? 'achievement' : 'boss', cfg.name + ': ' + formatNumber(result.value) + (result.crit ? ' CRIT!' : ''));
     }
   }, []);
 
