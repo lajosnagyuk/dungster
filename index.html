@@ -1585,7 +1585,6 @@ const DEVOTION_INFO = {
   divineHaste: { name: 'Divine Haste', desc: '-8% room clear time', drain: 0.3 },
   sacredWealth: { name: 'Sacred Wealth', desc: '+20% gem chance from bosses', drain: 0.8 },
   radiantShield: { name: 'Radiant Shield', desc: 'Block 5% of enemy damage', drain: 0.6, reqNewDevotions: 1 },
-  soulHarvest: { name: 'Soul Harvest', desc: '+10% Star Dust on prestige', drain: 1.2, reqNewDevotions: 2 },
 };
 
 const MEDITATION_INFO = {
@@ -2792,7 +2791,6 @@ class GameEngine {
         divineHaste: false,
         sacredWealth: false,
         radiantShield: false,
-        soulHarvest: false,
       },
 
       meditations: {
@@ -3920,7 +3918,7 @@ class GameEngine {
     const baseSD = Math.pow(Math.floor(maxFloor / 10), this.config.prestige.starDustBase);
     const magnetBonus = 1 + (this.state.permanentUpgrades.starDustMagnet || 0) * 0.1;
     const grandmasterBonus = (this.state.guildRank || 0) >= 5 ? 1.25 : 1.0;
-    const soulHarvestBonus = (this.state.devotions && this.state.devotions.soulHarvest) ? 1.10 : 1.0;
+    const soulHarvestBonus = (this.state.permanentUpgrades.newDevotions || 0) >= 2 ? 1.10 : 1.0;
     const gain = baseSD * magnetBonus * grandmasterBonus * soulHarvestBonus;
     return { gain, baseSD };
   }
@@ -3930,10 +3928,10 @@ class GameEngine {
     const maxFloor = this.state.dungeon.maxFloor;
     const starDust = Math.pow(Math.floor(maxFloor / 10), this.config.prestige.starDustBase);
 
-    // apply magnet bonus, grandmaster perk, and soul harvest
+    // apply magnet bonus, grandmaster perk, and devotion mastery (+10% SD at newDevotions Lv2)
     const magnetBonus = 1 + (this.state.permanentUpgrades.starDustMagnet || 0) * 0.1;
     const grandmasterBonus = (this.state.guildRank || 0) >= 5 ? 1.25 : 1.0;
-    const soulHarvestBonus = (this.state.devotions && this.state.devotions.soulHarvest) ? 1.10 : 1.0;
+    const soulHarvestBonus = (this.state.permanentUpgrades.newDevotions || 0) >= 2 ? 1.10 : 1.0;
     const gain = starDust * magnetBonus * grandmasterBonus * soulHarvestBonus;
 
     this.state.starDust += gain;
@@ -5916,7 +5914,7 @@ function BlessingsPanel({ faith, blessings, onActivate, templeLevel, relics }) {
   `;
 }
 
-function DevotionsPanel({ faith, devotions, guildHallLevel, onToggle }) {
+function DevotionsPanel({ faith, devotions, guildHallLevel, onToggle, newDevotionsLevel }) {
   if (guildHallLevel < 3) return null;
   const types = Object.keys(DEVOTION_INFO);
   return html`
@@ -5926,15 +5924,20 @@ function DevotionsPanel({ faith, devotions, guildHallLevel, onToggle }) {
         ${types.map(type => {
           const info = DEVOTION_INFO[type];
           const active = devotions[type];
+          const locked = info.reqNewDevotions && (newDevotionsLevel || 0) < info.reqNewDevotions;
           return html`
             <button
               key=${type}
               class="btn btn-blessing ${active ? 'active' : ''}"
+              disabled=${locked}
               onClick=${() => onToggle(type)}
             >
               ${info.name}
               <span style=${{ display: 'block', fontSize: '0.7rem' }}>${info.desc}</span>
-              <span class="blessing-cost">${active ? 'ON (-' + info.drain + '/s)' : 'OFF'}</span>
+              ${locked
+                ? html`<span class="blessing-cost" style=${{ color: '#ef5350' }}>Locked (Unlock Devotions Lv${info.reqNewDevotions})</span>`
+                : html`<span class="blessing-cost">${active ? 'ON (-' + info.drain + '/s)' : 'OFF'}</span>`
+              }
             </button>
           `;
         })}
@@ -6360,7 +6363,7 @@ const PERM_UPGRADE_INFO = {
   blessingMastery: { name: 'Blessing Mastery', desc: '+1 max blessing tier per level', maxLevel: 20, baseCost: 12, growthRate: 1.8, getCost: function(lv) { return Math.floor(this.baseCost * Math.pow(this.growthRate, lv)); } },
   potionBandolier: { name: 'Potion Bandolier', desc: '+1 potion slot per level', maxLevel: 10, baseCost: 8, growthRate: 1.6, getCost: function(lv) { return Math.floor(this.baseCost * Math.pow(this.growthRate, lv)); } },
   devotionEfficiency: { name: 'Devotion Efficiency', desc: '-1% faith drain per level', maxLevel: 30, baseCost: 6, growthRate: 1.4, getCost: function(lv) { return Math.floor(this.baseCost * Math.pow(this.growthRate, lv)); } },
-  newDevotions: { name: 'Unlock Devotions', desc: 'Unlock new devotions (Radiant Shield, Soul Harvest)', maxLevel: 2, baseCost: 25, growthRate: 3.2, getCost: function(lv) { return Math.floor(this.baseCost * Math.pow(this.growthRate, lv)); } },
+  newDevotions: { name: 'Unlock Devotions', desc: 'Lv1: Radiant Shield | Lv2: +10% Star Dust on prestige', maxLevel: 2, baseCost: 25, growthRate: 3.2, getCost: function(lv) { return Math.floor(this.baseCost * Math.pow(this.growthRate, lv)); } },
 };
 
 function PrestigePanel({ state, onAscend }) {
@@ -8096,6 +8099,7 @@ function App() {
                 devotions=${s.devotions || {}}
                 guildHallLevel=${s.buildings.guildHall ? s.buildings.guildHall.level : 0}
                 onToggle=${handleToggleDevotion}
+                newDevotionsLevel=${s.permanentUpgrades.newDevotions || 0}
               />
               <${MeditationsPanel}
                 faith=${s.faith}
