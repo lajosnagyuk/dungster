@@ -3476,7 +3476,7 @@ class GameEngine {
     const checkpoint = Math.max(1, Math.floor((floor - 1) / this.config.dungeon.bossInterval) * this.config.dungeon.bossInterval + 1);
     this.state.dungeon.currentFloor = checkpoint;
     this.state.dungeon.currentRoom = 0;
-    this.state.dungeon.wipeCooldown = 3;
+    this.state.dungeon.wipeCooldown = 2;
     this.state.dungeon.persistentHP = null; // full heal on wipe
     // reset roomsNoWipe counter on wipe
     this._resetQuestProgress('roomsNoWipe');
@@ -3498,7 +3498,7 @@ class GameEngine {
       const checkpoint = Math.max(1, Math.floor((floor - 1) / this.config.dungeon.bossInterval) * this.config.dungeon.bossInterval + 1);
       this.state.dungeon.currentFloor = checkpoint;
       this.state.dungeon.currentRoom = 0;
-      this.state.dungeon.wipeCooldown = 3;
+      this.state.dungeon.wipeCooldown = 2;
       return result;
     }
 
@@ -4750,7 +4750,7 @@ class GameEngine {
 
     // potion auto-brew
     if (this.state.buildings.alchemist && this.state.buildings.alchemist.unlocked && this.state.buildings.alchemist.level > 0) {
-      const brewInterval = Math.max(15, 60 / (1 + Math.sqrt(this.state.buildings.alchemist.level) * 0.15));
+      const brewInterval = Math.max(10, 60 / (1 + Math.sqrt(this.state.buildings.alchemist.level) * 0.15));
       this.state.potions.brewTimer += deltaSeconds;
       let brewCount = 0;
       while (this.state.potions.brewTimer >= brewInterval && brewCount < 5) {
@@ -4789,7 +4789,7 @@ class GameEngine {
       }
 
       if (this.state.dungeon.inCombat) {
-        const maxRoundsPerTick = 5;
+        const maxRoundsPerTick = 7;
         for (let r = 0; r < maxRoundsPerTick; r++) {
           const roundResult = this._resolveOneRound();
           events.combatRound = roundResult;
@@ -5038,7 +5038,7 @@ const CONFIG = {
 
   dungeon: {
     bossInterval: 5,
-    baseRoomTime: 2,
+    baseRoomTime: 1.4,
   },
 
   offline: {

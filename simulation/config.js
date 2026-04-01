@@ -58,7 +58,7 @@ module.exports = {
   dungeon: {
     checkpointInterval: 10,
     bossInterval: 5,
-    baseRoomTime: 2,
+    baseRoomTime: 1.4,
   },
 
   offline: {
